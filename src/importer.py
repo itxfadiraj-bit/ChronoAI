@@ -176,6 +176,58 @@ def parse_text_table(text, context_section=""):
     return matrix_rows(matrix, context_section)
 
 
+# Headerless weekly timetable grid: code, subject, credit hours, prerequisites,
+# section, instructor, then six daily time/room cells from Monday to Saturday.
+SEMESTER_HEADING = re.compile(r"\b(\d+)(?:st|nd|rd|th)?\s+semester\b", re.I)
+COURSE_CODE = re.compile(r"[A-Za-z]{2,7}[- ]?\d{3,5}[A-Za-z0-9]*")
+GRID_SLOT = re.compile(r"^\s*(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})\s*(.*?)\s*$")
+
+
+def grid_clock(value):
+    # This timetable format omits AM/PM. Classes run in a daytime range:
+    # 1:00–7:59 means afternoon; 8:00–12:59 retains the stated clock time.
+    h, m = map(int, value.split(":"))
+    if 1 <= h <= 7:
+        h += 12
+    return f"{h:02}:{m:02}" if 0 <= h < 24 and 0 <= m < 60 else ""
+
+
+def weekly_grid_rows(matrix):
+    """Detect a batch/semester-based, six-day timetable with no header row."""
+    if len(matrix) > MAX_TABLE_ROWS:
+        raise ValueError(f"A table may contain at most {MAX_TABLE_ROWS} rows.")
+    semester = ""
+    detected_heading = False
+    results = []
+    for index, cells in enumerate(matrix, 1):
+        cells = list(cells)
+        cells += [""] * max(0, 12 - len(cells))
+        heading = clean(cells[0])
+        if (re.search(r"\b(?:batch|bacth)\b", heading, re.I)
+                and (match := SEMESTER_HEADING.search(heading))):
+            semester = match.group(1)
+            detected_heading = True
+            continue
+        if not semester or not COURSE_CODE.fullmatch(heading):
+            continue
+        course, section, faculty = (clean(cells[i]) for i in (1, 4, 5))
+        if not course or not section:
+            continue
+        course = " ".join(course.split())
+        for day, cell in zip(DAYS[:6], cells[6:12]):
+            slot = GRID_SLOT.match(clean(cell))
+            if not slot:
+                continue
+            start, end, room = slot.groups()
+            results.append({
+                "course": course, "section": section, "faculty": faculty,
+                "room": room.strip().strip("()").strip(), "day": day,
+                "start": grid_clock(start), "end": grid_clock(end),
+                "_semester": semester, "_course_code": heading, "_source_row": index,
+            })
+    return results if detected_heading else []
+
+
 def matrix_text(matrix):
     return "\n".join(" | ".join(clean(v) for v in cells) for cells in matrix)
 
@@ -216,7 +268,14 @@ def extract(data, name):
 
     def add_matrix(matrix, context="", label=""):
         parts.append((label + "\n" if label else "") + matrix_text(matrix))
-        candidates.extend(matrix_rows(matrix, context))
+        regular = matrix_rows(matrix, context)
+        if regular:
+            candidates.extend(regular)
+        else:
+            grid = weekly_grid_rows(matrix)
+            if grid:
+                parts.append("Detected weekly grid: columns G–L interpreted as Monday–Saturday; clock values 1–7 interpreted as PM. Review against original.")
+                candidates.extend(grid)
 
     if ext == ".csv":
         try:
@@ -281,7 +340,7 @@ def extract(data, name):
     # The same class can be detected in PDF table extraction and text extraction.
     unique = {}
     for row in candidates:
-        key = tuple(row.get(k, "").casefold() for k in COLUMNS)
+        key = tuple(row.get(k, "").casefold() for k in COLUMNS) + (row.get("_semester", ""),)
         unique.setdefault(key, row)
     return "\n\n".join(parts), list(unique.values())
 
@@ -301,6 +360,21 @@ def local_ai(text,prompt,model):
     if not isinstance(result.get("rows"),list): raise ValueError("Model returned no rows array")
     return [normalize_row(r) for r in result["rows"] if isinstance(r,dict)]
 
-def select(rows,prompt,section=""):
-    section=section.strip() or target_section(prompt)
-    return [r for r in rows if not section or str(r["section"]).casefold()==section.casefold()]
+def target_semester(prompt):
+    hits = re.findall(r"\b(\d+)(?:st|nd|rd|th)?\s+semester\b|\bsemester\s*[:=-]?\s*(\d+)\b", prompt, re.I)
+    values = {a or b for a,b in hits}
+    if len(values) > 1:
+        raise ValueError("Choose exactly one semester for this weekly timetable.")
+    return next(iter(values), "")
+
+
+def select(rows, prompt, section=""):
+    section = section.strip() or target_section(prompt)
+    sem = target_semester(prompt)
+    matches = [r for r in rows if not section or str(r["section"]).strip().casefold() == section.casefold()]
+    semesters = sorted({r["_semester"] for r in matches if r.get("_semester")}, key=int)
+    if sem and semesters:
+        matches = [r for r in matches if r.get("_semester") == sem]
+    elif len(semesters) > 1:
+        raise ValueError("Matching classes occur in semesters " + ", ".join(semesters) + ". Enter the semester in the prompt, e.g. Extract Section A8 from 5th semester.")
+    return matches
