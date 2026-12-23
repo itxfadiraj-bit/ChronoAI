@@ -1,4 +1,4 @@
-from datetime import date,timedelta
+from datetime import date,timedelta,time
 from dataclasses import asdict
 from html import escape
 from pathlib import Path
@@ -9,25 +9,62 @@ from src.importer import extract,select,local_ai
 
 st.set_page_config(page_title="ChronoAI | University Scheduling",page_icon="◈",layout="wide")
 st.markdown("""<style>
-[data-testid="stAppViewContainer"]{background:#f5f7fb}
-[data-testid="stSidebar"]{background:#171b33;color:#fff}
-[data-testid="stSidebar"] h1,[data-testid="stSidebar"] h2,[data-testid="stSidebar"] p,[data-testid="stSidebar"] label{color:#edf0ff!important}
-[data-testid="stSidebar"] [role="radiogroup"] label{padding:9px 6px}
-.block-container{max-width:1400px;padding-top:2rem}
-[data-testid="stMetric"]{padding:18px 20px;background:white;border:1px solid #e4e7f0;border-radius:16px;box-shadow:0 4px 16px #26345208}
-h1,h2,h3{letter-spacing:-0.035em}
-.hero{background:linear-gradient(120deg,#25254d,#4841a4);border-radius:22px;padding:30px 34px;margin-bottom:25px;color:white;position:relative;overflow:hidden}
-.hero:after{content:'';position:absolute;right:-30px;top:-140px;width:300px;height:300px;border:42px solid #ffffff13;border-radius:50%}
-.hero h1{color:white;font-size:34px;margin:0 0 8px;line-height:1.2}
-.hero p{color:#dbdcf6;margin:0;font-size:15px;max-width:570px}
-.hero small{font-size:11px;letter-spacing:2px;color:#b4b3ff;font-weight:700;display:block;margin-bottom:13px}
-.weekgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:11px;margin:15px 0 24px}
-.day{min-height:176px;background:white;border:1px solid #e7e9f3;padding:11px;border-radius:15px}
-.day-title{font-size:13px;font-weight:750;color:#515a74;border-bottom:1px solid #e7e9f3;padding:6px 0 10px;margin-bottom:10px}
-.lesson{border-left:3px solid #6755e7;background:#f0efff;padding:9px;margin:8px 0;border-radius:7px;color:#24234d}
-.lesson b{font-size:13px;display:block;overflow-wrap:anywhere}.lesson span{font-size:11px;color:#5a5f7e;display:block;margin-top:3px}
-.empty{font-size:12px;color:#8992a8;padding-top:8px}
-[data-testid="stDataFrame"]{border:1px solid #e4e7f0;border-radius:12px}
+:root{--ink:#14213a;--muted:#64748b;--line:#e1e7f0;--primary:#5946db;--nav:#111a30}
+[data-testid="stAppViewContainer"]{background:#f4f6fb}
+[data-testid="stHeader"]{background:transparent}
+[data-testid="stToolbar"]{visibility:hidden}
+[data-testid="stSidebar"]{background:var(--nav);color:#e6eaf5;border-right:0}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding-top:1.1rem}
+[data-testid="stSidebar"] h1,[data-testid="stSidebar"] h2,[data-testid="stSidebar"] p,[data-testid="stSidebar"] label{color:#d8e1f2!important}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p{color:#a4b1c8!important}
+[data-testid="stSidebar"] [role="radiogroup"]{gap:4px}
+[data-testid="stSidebar"] [role="radiogroup"] label{padding:12px 14px!important;border-radius:9px;min-height:44px;margin:0;transition:background .15s}
+[data-testid="stSidebar"] [role="radiogroup"] label:hover{background:#26334d}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){background:#38427a;box-shadow:inset 3px 0 #a99dff}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p{color:#fff!important;font-weight:650}
+[data-testid="stSidebar"] [role="radiogroup"] label>div:first-child{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
+[data-testid="stSidebar"] [role="radiogroup"] label:focus-within{outline:2px solid #c0b6ff;outline-offset:2px}
+[data-testid="stSidebar"] [role="radiogroup"] label p{font-size:14px;margin:0;white-space:normal}
+[data-testid="stSidebar"] [data-testid="stButton"] button{background:#25324c!important;color:#f8fafc!important;border:1px solid #52617b!important;border-radius:10px;min-height:44px}
+[data-testid="stSidebar"] [data-testid="stButton"] button p{color:#fff!important;font-weight:600}
+[data-testid="stSidebar"] [data-testid="stButton"] button:hover{background:#384777!important;border-color:#a99dff!important}
+[data-testid="stSidebar"] [data-testid="stAlert"]{background:#263d3e;color:#d0fbe8}
+.brand{display:flex;gap:12px;align-items:center;margin:8px 0 25px}
+.brand-icon{display:grid;place-items:center;width:43px;height:43px;color:#fff;background:#6656e8;border-radius:13px;font-size:28px;font-weight:bold;flex:none}
+.brand strong{display:block;letter-spacing:-.04em;color:#fff;font-size:23px;line-height:1.2}
+.brand span{display:block;font-size:11px;color:#a9b5cc;margin-top:4px}
+.nav-caption{font-size:11px;font-weight:700;color:#a4b1c8;letter-spacing:.09em;margin:12px 0 5px}
+.block-container{max-width:1450px;padding-top:2.7rem;padding-bottom:3rem}
+h1,h2,h3{letter-spacing:-.035em;color:var(--ink)}
+[data-testid="stMetric"]{padding:19px 20px 16px;background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 16px #26345206;min-height:109px}
+[data-testid="stMetricLabel"] p{font-size:12px;font-weight:600;color:var(--muted)}
+[data-testid="stMetricValue"]{font-weight:730;color:var(--ink);font-size:2.03rem;letter-spacing:-.045em}
+.hero{background:linear-gradient(115deg,#171f3c 0%,#353975 65%,#5b4be8 100%);border-radius:20px;padding:29px 32px;margin:0 0 7px;color:white;position:relative;overflow:hidden;min-height:172px}
+.hero:before,.hero:after{content:'';position:absolute;border:1px solid #ffffff24;border-radius:32px;transform:rotate(-28deg);pointer-events:none}
+.hero:before{width:230px;height:230px;right:30px;top:-24px}
+.hero:after{width:320px;height:320px;right:-10px;top:-70px}
+.hero-content{position:relative;z-index:1;max-width:650px}
+.hero h1{color:white;font-size:clamp(26px,4vw,38px);margin:0 0 10px;line-height:1.15;font-weight:730;letter-spacing:-.045em;padding:0}
+.hero p{color:#d5dcf4;margin:0;font-size:14px;line-height:1.6;max-width:530px}
+.hero .status{font-size:12px;color:#d5dcf4;margin-top:16px;display:flex;gap:8px;align-items:center}
+.status-dot{width:8px;height:8px;border-radius:50%;background:#55e6bc;display:inline-block}
+.status-dot.warn{background:#fbbf24}
+[data-testid="stButton"] button,[data-testid="stDownloadButton"] button{border-radius:9px;min-height:42px;font-weight:650}
+[data-testid="stButton"] button[kind="secondary"]{border:1px solid #dce3ee}
+div[data-testid="stButton"] button:hover{border-color:#5946db}
+[data-testid="stFileUploaderDropzone"]{border:1.5px dashed #a6b1e6;border-radius:14px;background:#f0f1fc;min-height:110px}
+[data-testid="stDataFrame"],[data-testid="stDataEditor"]{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.weekgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0 16px}
+.day{min-height:188px;background:#fff;border:1px solid var(--line);padding:12px;border-radius:13px}
+.day-title{font-size:12px;font-weight:730;color:#23344e;border-bottom:1px solid var(--line);padding:1px 0 10px;margin-bottom:10px;display:flex;justify-content:space-between;gap:4px;align-items:center}
+.day-count{font-size:10px;color:#65748b;font-weight:600;white-space:nowrap}
+.lesson{border-left:3px solid var(--accent);background:var(--tint);padding:10px 8px;margin:8px 0;border-radius:8px;color:#16243d}
+.lesson b{font-size:12.5px;display:block;overflow-wrap:anywhere;line-height:1.35}
+.lesson span{font-size:11px;color:#52617b;display:block;margin-top:4px;overflow-wrap:anywhere}
+.lesson .time{font-weight:700;color:#334155;font-size:10px;margin:0 0 4px}
+.empty{font-size:12px;color:#8090a8;padding:14px 2px}
+@media(max-width:700px){.hero{padding:23px 20px}.hero:before,.hero:after{opacity:.35}.block-container{padding:2rem 1rem}.weekgrid{grid-template-columns:repeat(2,minmax(0,1fr))}[data-testid="stMetric"]{padding:12px}}
+@media(max-width:380px){.weekgrid{grid-template-columns:1fr}}
 </style>""",unsafe_allow_html=True)
 
 ROOT=Path(__file__).parent
@@ -48,57 +85,183 @@ def commit(df):
     st.session_state.rows=rows
     st.session_state.rev+=1
     return True
+# Consistent, accessible subject colors; same course keeps the same accent.
+PALETTE=[("#6356dc","#efedff"),("#0f8c83","#e9f8f4"),("#c27a27","#fff4e4"),("#3c7bd2","#eaf2fd"),("#bf5b87","#fcecf4"),("#598529","#eff7e6")]
 def grid(rows,days):
     out='<div class="weekgrid">'
     for day in days:
-        out+=f'<div class="day"><div class="day-title">{escape(day)}</div>'
-        items=sorted((r for r in rows if r.day==day),key=lambda r:r.start)
-        for r in items: out+=f'<div class="lesson"><b>{escape(r.course)}</b><span>{escape(r.start)} – {escape(r.end)}</span><span>{escape(r.section)} · {escape(r.room or "Room TBD")}</span><span>{escape(r.faculty)}</span></div>'
-        if not items: out+='<div class="empty">No classes</div>'
+        items=sorted((r for r in rows if r.day==day),key=lambda r:minutes(r.start))
+        count=f"{len(items)} class"+("es" if len(items)!=1 else "")
+        out+=f'<div class="day"><div class="day-title"><span>{escape(day)}</span><span class="day-count">{count}</span></div>'
+        for r in items:
+            accent,tint=PALETTE[sum(ord(ch) for ch in r.course.casefold()) % len(PALETTE)]
+            out+=f'<div class="lesson" style="--accent:{accent};--tint:{tint}"><span class="time">{escape(r.start)} – {escape(r.end)}</span><b>{escape(r.course)}</b><span>{escape(r.section)} · {escape(r.room or "Room TBD")}</span><span>{escape(r.faculty or "Faculty TBD")}</span></div>'
+        if not items: out+='<div class="empty">No classes scheduled</div>'
         out+='</div>'
     st.markdown(out+'</div>',unsafe_allow_html=True)
 def page_header(title,desc):
     st.title(title); st.caption(desc)
+def navigate(destination):
+    st.session_state.navigation=destination
 def editor(df,key):
     return st.data_editor(df,num_rows="dynamic",hide_index=True,width="stretch",key=key,column_config={
         "day":st.column_config.SelectboxColumn("Day",options=DAYS),
         "start":st.column_config.TextColumn("Start · HH:MM"),"end":st.column_config.TextColumn("End · HH:MM")
     })
+def lesson_form(key, existing=None, submit_label="Add class"):
+    """Collect one class session using typed widgets and HTML-free user input."""
+    def default_clock(value, fallback):
+        if not value: return fallback
+        n=minutes(value)
+        return time(n//60,n%60)
+    with st.form(key, border=True):
+        a,b=st.columns(2)
+        course=a.text_input("Course / subject *",value=existing.course if existing else "",placeholder="e.g. Artificial Intelligence",key=key+"_course")
+        section=b.text_input("Section *",value=existing.section if existing else "",placeholder="e.g. A8",key=key+"_section")
+        faculty=a.text_input("Instructor",value=existing.faculty if existing else "",placeholder="e.g. Maryam Afzal",key=key+"_faculty")
+        room=b.text_input("Room",value=existing.room if existing else "",placeholder="e.g. R101",key=key+"_room")
+        a,b,c=st.columns([1.2,1,1])
+        day=a.selectbox("Day",DAYS,index=DAYS.index(existing.day) if existing else 0,key=key+"_day")
+        start=b.time_input("Start time",value=default_clock(existing.start if existing else "",time(9,0)),step=300,key=key+"_start")
+        end=c.time_input("End time",value=default_clock(existing.end if existing else "",time(10,15)),step=300,key=key+"_end")
+        st.caption("* Required. Instructor and room are optional for personal planning, but needed for university-wide optimization.")
+        submitted=st.form_submit_button(submit_label,type="primary",width="stretch")
+    if not submitted: return None
+    try:
+        return Lesson.from_row(dict(course=course,section=section,faculty=faculty,room=room,day=day,start=start.strftime("%H:%M"),end=end.strftime("%H:%M")))
+    except (ValueError,AttributeError) as e:
+        st.error(str(e))
+        return None
+
+def save_manual(rows, message):
+    """Commit a deliberate edit; previously calculated schedules become stale."""
+    st.session_state.rows=list(rows)
+    st.session_state.rev+=1
+    st.session_state.candidate=None
+    st.session_state.manual_feedback=message
+    st.rerun()
+
+def class_label(index, rows):
+    r=rows[index]
+    return f"{index+1}. {r.course} · {r.section} · {r.day} {r.start}–{r.end}"
+
+def detailed_conflicts(rows, issues):
+    records=[]
+    for issue in issues:
+        a,b=rows[issue["lesson_1"]-1],rows[issue["lesson_2"]-1]
+        resources=[]
+        for k,label in [("section","Section"),("faculty","Instructor"),("room","Room")]:
+            if k in issue["resources"].split(", "):
+                resources.append(f"{label}: {getattr(a,k)}")
+        records.append({"First class":class_label(issue["lesson_1"]-1,rows),"Second class":class_label(issue["lesson_2"]-1,rows),"Shared resource":"; ".join(resources)})
+    return pd.DataFrame(records,columns=["First class","Second class","Shared resource"])
+
 if "rows" not in st.session_state:
     st.session_state.rows=[]; st.session_state.rev=0
 if "candidate" not in st.session_state: st.session_state.candidate=None
+PAGES=["Overview","My timetable","AI document import","Schedule optimizer","Repair schedule","Evaluation"]
+NAV_LABELS={
+    "Overview":"◈   Overview",
+    "My timetable":"▦   My timetable",
+    "AI document import":"↥   AI document import",
+    "Schedule optimizer":"✦   Schedule optimizer",
+    "Repair schedule":"↻   Repair schedule",
+    "Evaluation":"▥   Evaluation",
+}
 with st.sidebar:
-    st.markdown("## ◈ ChronoAI")
-    st.caption("University scheduling workspace")
-    page=st.radio("Workspace",["Overview","My timetable","AI document import","Schedule optimizer","Repair schedule","Evaluation"],label_visibility="collapsed")
+    st.markdown('<div class="brand"><div class="brand-icon">◈</div><div><strong>ChronoAI</strong><span>University scheduling</span></div></div>',unsafe_allow_html=True)
+    st.markdown('<div class="nav-caption">WORKSPACE</div>',unsafe_allow_html=True)
+    page=st.radio("Workspace",PAGES,key="navigation",format_func=lambda value:NAV_LABELS[value],label_visibility="collapsed")
     st.divider()
-    st.caption("DEVELOPMENT WORKSPACE")
-    if st.button("Load sample timetable",width="stretch"):
+    if st.button("Load sample timetable",width="stretch",icon=":material/calendar_add_on:"):
         rows,_=read_rows(pd.read_csv(ROOT/"samples/timetable.csv").fillna(""))
         st.session_state.rows=rows; st.session_state.rev+=1
         st.session_state.candidate=None
         st.success("Sample loaded")
-    st.caption("Local session • Export to retain your work")
+    st.caption("Session only · Export to save your timetable.")
 rows=st.session_state.rows
 
 if page=="Overview":
-    st.markdown('<div class="hero"><small>CHRONOAI / SCHEDULING STUDIO</small><h1>Your week, thoughtfully organized.</h1><p>Plan academic schedules, extract timetables from documents and resolve resource conflicts with an intelligent scheduling engine.</p></div>',unsafe_allow_html=True)
+    issues=len(conflicts(rows))
+    status="No timetable loaded" if not rows else (f"{issues} resource conflicts need attention" if issues else "No resource conflicts detected")
+    dot_class="status-dot warn" if issues or not rows else "status-dot"
+    st.markdown(f'<div class="hero"><div class="hero-content"><h1>Timetable workspace</h1><p>Manage your university schedule, import class documents and resolve resource conflicts.</p><div class="status"><span class="{dot_class}"></span>{escape(status)}</div></div></div>',unsafe_allow_html=True)
     a,b,c,d=st.columns(4)
-    a.metric("Class sessions",len(rows)); b.metric("Sections",len({r.section for r in rows})); c.metric("Rooms",len({r.room for r in rows if r.room})); d.metric("Resource conflicts",len(conflicts(rows)))
-    st.subheader("Weekly overview")
+    a.metric("Class sessions",len(rows)); b.metric("Sections",len({r.section for r in rows})); c.metric("Rooms",len({r.room for r in rows if r.room})); d.metric("Resource conflicts",issues)
+    st.subheader("Quick actions")
+    a,b,c=st.columns(3)
+    a.button("Build timetable",icon=":material/edit_calendar:",width="stretch",on_click=navigate,args=("My timetable",))
+    b.button("Import with AI",icon=":material/upload_file:",width="stretch",on_click=navigate,args=("AI document import",))
+    c.button("Optimize schedule",icon=":material/auto_awesome:",width="stretch",on_click=navigate,args=("Schedule optimizer",))
+    st.subheader("Weekly timetable")
     sections=["All sections"]+sorted({r.section for r in rows})
     section=st.selectbox("View section",sections)
-    grid([r for r in rows if section=="All sections" or r.section==section],DAYS[:6]+(["Sunday"] if any(r.day=="Sunday" for r in rows) else []))
-    if not rows: st.info("Load the sample timetable from the sidebar, import your own file, or add lessons manually.")
-    if conflicts(rows): st.warning("This schedule contains overlapping resources. Open Schedule optimizer to resolve them.")
+    visible=[r for r in rows if section=="All sections" or r.section==section]
+    grid(visible,DAYS[:6]+(["Sunday"] if any(r.day=="Sunday" for r in visible) else []))
+    if not rows: st.info("Start with the sample timetable in the sidebar, or add your own classes.")
+    elif issues: st.warning("Overlapping resources detected. Use Optimize schedule to resolve them.")
 
 elif page=="My timetable":
-    page_header("My timetable","Add, edit, or remove individual sessions. Save before navigating.")
-    df=editor(frame(rows),"edit_"+str(st.session_state.rev))
-    if st.button("Save timetable",type="primary"):
-        if commit(df): st.success("Timetable saved for this session."); st.rerun()
+    page_header("My timetable","Build your schedule, review clashes, and export your classes.")
+    rev=str(st.session_state.rev)
     issues=conflicts(rows)
-    if issues: st.warning(f"{len(issues)} resource conflicts"); st.dataframe(issues,hide_index=True)
+    a,b,c=st.columns(3)
+    a.metric("Class sessions",len(rows))
+    b.metric("Subjects",len({r.course.casefold() for r in rows}))
+    c.metric("Conflicting pairs",len(issues))
+    feedback=st.session_state.pop("manual_feedback",None)
+    if feedback: st.success(feedback)
+    add_tab,manage_tab,bulk_tab=st.tabs(["Add class","Edit / delete","Bulk editor"])
+    with add_tab:
+        st.subheader("Add a class session")
+        lesson=lesson_form("add_"+rev)
+        if lesson:
+            if lesson in rows: st.error("This exact class session is already in your timetable.")
+            else: save_manual(rows+[lesson],"Class added. Check the conflict report below.")
+    with manage_tab:
+        if not rows: st.info("Add at least one class before editing.")
+        else:
+            selected=st.selectbox("Choose class",list(range(len(rows))),format_func=lambda i:class_label(i,rows),key="manage_idx_"+rev)
+            lesson=lesson_form("edit_"+rev+"_"+str(selected),rows[selected],"Save changes")
+            if lesson:
+                if any(i!=selected and x==lesson for i,x in enumerate(rows)):
+                    st.error("Another class already has these exact details.")
+                else:
+                    updated=list(rows); updated[selected]=lesson
+                    save_manual(updated,"Class updated. Check the conflict report below.")
+            confirm=st.checkbox("Confirm removal of this class",key="delete_confirm_"+rev+"_"+str(selected))
+            if st.button("Delete selected class",icon=":material/delete:",disabled=not confirm,key="delete_"+rev+"_"+str(selected)):
+                save_manual([r for i,r in enumerate(rows) if i!=selected],"Class deleted.")
+    with bulk_tab:
+        st.caption("Edit several sessions in the table, then save all changes.")
+        df=editor(frame(rows),"edit_"+rev)
+        if st.button("Save timetable",type="primary"):
+            if commit(df):
+                st.session_state.candidate=None
+                st.session_state.manual_feedback="Timetable saved."
+                st.rerun()
+    st.divider()
+    st.subheader("Conflict report")
+    if issues:
+        st.warning(f"{len(issues)} overlapping class pair(s). Review the shared resources or use the optimizer. Conflicting entries are retained so you can repair them.")
+        st.dataframe(detailed_conflicts(rows,issues),hide_index=True,width="stretch")
+        st.button("Resolve conflicts",type="primary",icon=":material/auto_awesome:",on_click=navigate,args=("Schedule optimizer",))
+    elif rows:
+        st.success("No detected section, instructor or room overlaps.")
+    else:
+        st.info("No timetable yet. Add a class to begin.")
+    if any(not r.faculty or not r.room for r in rows):
+        st.info("Some instructor or room fields are missing; those resources cannot be fully checked until completed.")
+    st.subheader("Weekly timetable")
+    if rows:
+        sections=["All sections"]+sorted({r.section for r in rows})
+        selected_section=st.selectbox("Filter by section",sections,key="manual_section")
+        visible=[r for r in rows if selected_section=="All sections" or r.section==selected_section]
+        grid(visible,DAYS[:6]+(["Sunday"] if any(r.day=="Sunday" for r in visible) else []))
+        with st.expander("View all class details"):
+            st.dataframe(frame(visible),hide_index=True,width="stretch")
+    else:
+        st.caption("Your timetable will appear here after adding a class.")
     st.subheader("Export")
     a,b=st.columns(2)
     a.download_button("Download CSV",frame(rows).to_csv(index=False),"chronoai_timetable.csv","text/csv",disabled=not rows)
