@@ -1,0 +1,3 @@
+# Initial reflection
+Main challenge is preserving course duration and eliminating overlapping resource assignments while retaining preferred days/times. Heuristic optimization can improve utility without guaranteeing a global optimum under the budget. OCR and LLM extraction can fail on complex merged cells, abbreviated weekdays, poor scans, and ambiguous sections.
+Future work: evaluate on authorized university layout, add room capacities/equipment and availability windows, introduce persistent SQLite storage, multi-user access, extended benchmark scenarios and extraction accuracy. Student team must write its own reflection after live testing.

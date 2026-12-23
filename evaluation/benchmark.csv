@@ -1,0 +1,3 @@
+algorithm,scheduled,requested,conflicts,preference_pct,seconds,nodes,search_limited,unscheduled
+greedy,6,6,0,33.33,0.0086,46,False,[]
+optimized,6,6,0,91.67,0.1077,15000,True,[]

@@ -1,0 +1,2 @@
+# Evaluation
+benchmark.csv contains measured results for samples/timetable.csv with rooms R101, R102, R103 and Monday–Saturday. Original data has two overlapping lesson pairs. Both algorithms use same constraints; greedy first-fit is a reasonable simple baseline. Check requested vs scheduled, conflict count, preference satisfaction and solve seconds. Search-limited flag means budget reached, not a proof of optimality. Timing is specific to this run and will vary. The optimized and greedy schedule outputs are included.

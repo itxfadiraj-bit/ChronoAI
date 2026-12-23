@@ -1,0 +1,2 @@
+# Development guidelines
+Keep Streamlit views in app.py; pure scheduling in src/engine.py; file ingestion in src/importer.py; tests in tests/. Use synthetic non-private test data. Never commit credentials or .venv. Preserve duration and hard overlap constraints. Never silently claim partial schedules are complete. Validate actual behavior before documenting claims. Run tests after each meaningful change; keep AI_USAGE.md current. Review all imported values and local model results.
