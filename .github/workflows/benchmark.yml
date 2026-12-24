@@ -1,0 +1,44 @@
+name: ChronoAI Benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src/engine.py"
+      - "src/benchmark.py"
+      - "samples/timetable.csv"
+      - ".github/workflows/benchmark.yml"
+  pull_request:
+    paths:
+      - "src/engine.py"
+      - "src/benchmark.py"
+      - "samples/timetable.csv"
+      - ".github/workflows/benchmark.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Greedy vs CSP benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run synthetic scheduling evaluation
+        run: python -m src.benchmark --repeats 3 --seconds-limit 1 --output-dir benchmark-artifacts
+      - name: Upload actual benchmark reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronoai-benchmark-results
+          path: benchmark-artifacts/
+          if-no-files-found: error
+          retention-days: 14
