@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics
 from src.importer import extract,select,local_ai
+from src.import_workflow import document_token,semesters_for,sections_for,filter_document,unique_import
 
 st.set_page_config(page_title="ChronoAI | University Scheduling",page_icon="◈",layout="wide")
 st.markdown("""<style>
@@ -271,35 +272,151 @@ elif page=="My timetable":
     else: b.info("Select a Monday.")
 
 elif page=="AI document import":
-    page_header("Document import","Extract your section from an existing timetable, review it, then add it to your workspace.")
-    f=st.file_uploader("Upload timetable",type=["csv","xlsx","xls","docx","pdf","png","jpg","jpeg","webp","bmp","txt"])
-    a,b=st.columns([2,1])
-    prompt=a.text_area("Tell AI what to extract",placeholder="Extract only Section A8 from this file. Keep course, days, times, faculty and classroom.")
-    section=b.text_input("Section (optional)",placeholder="A8")
-    mode=st.radio("Extraction mode",["Structured tables / OCR (local)","AI prompt (local Ollama)"],horizontal=True)
-    model=st.text_input("Ollama model name",value="qwen2.5:3b") if mode.startswith("AI") else ""
-    if mode.startswith("AI"): st.caption("Requires Ollama running locally with this model installed. No documents are sent to a cloud API.")
-    else: st.caption("Supports recognizable column headers and section filtering. For irregular tables or raw OCR text, use the AI mode or edit manually.")
-    if st.button("Extract timetable",type="primary",disabled=f is None):
-        try:
-            with st.spinner("Reading document…"):
-                text,table=extract(f.getvalue(),f.name)
-                st.session_state.raw=text
-                if mode.startswith("AI"): table=local_ai(text,prompt,model)
-                st.session_state.imported=select(table,prompt,section)
-                st.session_state.import_rev=st.session_state.get("import_rev",0)+1
-        except Exception as e: st.error(f"Extraction failed: {e}. You can use the manual editor.")
-    if "raw" in st.session_state:
-        with st.expander("Extracted source text"): st.text_area("Source",st.session_state.raw[:50000],height=220,disabled=True)
-    if "imported" in st.session_state:
-        st.subheader("Review extracted entries")
-        st.caption("Confirm every row against your document. Missing times and sections must be corrected; blank resource fields require completion for university-wide optimization.")
-        if not st.session_state.imported: st.warning("No matching structured rows; add rows below or try AI prompt extraction.")
-        df=editor(frame(st.session_state.imported),"import_"+str(st.session_state.import_rev))
-        action=st.radio("Save imported entries",["Replace current timetable","Append to current timetable"],horizontal=True)
-        if st.button("Confirm and save",type="primary"):
-            if commit(pd.concat([frame(rows),df],ignore_index=True) if action.startswith("Append") else df):
-                st.success("Imported timetable saved to your session.")
+    page_header("Document import","Read a timetable, choose your classes, then review and save the result.")
+    notice=st.session_state.pop("import_notice",None)
+    if notice:
+        st.success(notice)
+        st.button("Open my timetable",icon=":material/calendar_month:",on_click=navigate,args=("My timetable",))
+
+    st.subheader("Upload a document")
+    f=st.file_uploader("Timetable file",type=["csv","xlsx","xls","docx","pdf","png","jpg","jpeg","webp","bmp","txt"],key="source_upload")
+    if f is None:
+        st.session_state.pop("import_source",None)
+        st.session_state.pop("import_preview",None)
+        st.info("Choose an Excel, CSV, PDF, Word, image or text file to begin.")
+    else:
+        data=f.getvalue()
+        token=document_token(data,f.name)
+        source=st.session_state.get("import_source")
+        if not source or source["token"]!=token:
+            st.session_state.pop("import_source",None)
+            st.session_state.pop("import_preview",None)
+            source=None
+        st.caption(f"{f.name} · {len(data)/1024:.1f} KB · Processed locally")
+        if st.button("Read document",type="primary",icon=":material/description:",width="stretch"):
+            st.session_state.pop("import_source",None)
+            st.session_state.pop("import_preview",None)
+            source=None
+            try:
+                with st.spinner("Reading tables and extracting text…"):
+                    raw,candidates=extract(data,f.name)
+                    source={"token":token,"raw":raw,"rows":candidates}
+                    st.session_state.import_source=source
+            except Exception as e:
+                st.error(f"Could not read this file: {e}")
+
+        if source:
+            candidates=source["rows"]
+            semesters=semesters_for(candidates)
+            sections=sections_for(candidates)
+            a,b,c=st.columns(3)
+            a.metric("Detected sessions",len(candidates))
+            b.metric("Section labels",len(sections))
+            c.metric("Semesters detected",len(semesters))
+            if "Detected weekly grid:" in source["raw"]:
+                st.warning("Weekly grid detected: columns G–L are interpreted as Monday–Saturday and unmarked times 1–7 as PM. Verify these assumptions against your source.")
+            if not candidates:
+                st.warning("Text was read, but no recognizable timetable rows were found. Try local AI mode or add classes manually.")
+            with st.expander("Review extracted source text"):
+                st.text_area("Source",value=source["raw"][:50000],height=240,disabled=True,key="raw_"+token)
+                st.download_button("Download extracted text",source["raw"],"extracted_timetable.txt","text/plain")
+            st.divider()
+            st.subheader("Choose classes")
+            mode=st.radio("Extraction mode",["Structured filters","Text request (section / semester)","AI prompt (local Ollama)"],horizontal=True,key="import_mode_"+token)
+            selection_sem,selection_section,prompt,model="","","",""
+            ready=True
+            if mode=="Structured filters":
+                if not candidates:
+                    ready=False
+                left,right=st.columns(2)
+                if semesters:
+                    sem_options=semesters if len(semesters)==1 else ["Choose semester"]+semesters
+                    choice=left.selectbox("Semester",sem_options,format_func=lambda s:f"Semester {s}" if s!="Choose semester" else s,key="import_sem_"+token)
+                    selection_sem="" if choice=="Choose semester" else choice
+                    if not selection_sem:
+                        ready=False
+                else:
+                    left.caption("No semester labels detected in this document.")
+                section_options=sections_for(candidates,selection_sem)
+                choice=right.selectbox("Section",["All sections"]+section_options,disabled=not ready,key="import_sec_"+token+"_"+selection_sem)
+                selection_section="" if choice=="All sections" else choice
+                if semesters and not selection_sem:
+                    st.info("Choose one semester to avoid mixing sections from different batches.")
+                else:
+                    st.caption("Choose the classes you want to import. You can edit their details in the preview.")
+            elif mode.startswith("Text request"):
+                prompt=st.text_area("Tell AI what to extract",placeholder="Extract Section A8 from 5th semester.",key="structured_request_"+token)
+                st.caption("Local rules recognize section and semester names; this mode does not run a language model.")
+                ready=bool(candidates and prompt.strip())
+            else:
+                prompt=st.text_area("Tell AI what to extract",placeholder="Extract Section A8 from 5th semester. Include days, times, instructors and rooms.",key="ai_request_"+token)
+                model=st.text_input("Local Ollama model",value="qwen2.5:3b",key="ollama_model_"+token)
+                st.caption("Requires Ollama and the model installed on this computer. AI may misread the source, so manually verify semester and every class.")
+                ready=bool(source["raw"].strip() and prompt.strip() and model.strip())
+
+            # Any change of file, extraction mode or filter makes the previous preview stale.
+            scope=(token,mode,selection_sem,selection_section,prompt,model)
+            preview=st.session_state.get("import_preview")
+            if preview and preview["scope"]!=scope:
+                st.session_state.pop("import_preview",None)
+                preview=None
+            if st.button("Prepare preview",type="primary",icon=":material/preview:",disabled=not ready,width="stretch"):
+                st.session_state.pop("import_preview",None)
+                preview=None
+                try:
+                    with st.spinner("Preparing selected sessions…"):
+                        if mode=="Structured filters":
+                            chosen=filter_document(candidates,selection_sem,selection_section)
+                        elif mode.startswith("Text request"):
+                            chosen=select(candidates,prompt)
+                        else:
+                            chosen=select(local_ai(source["raw"],prompt,model),prompt)
+                        st.session_state.import_rev=st.session_state.get("import_rev",0)+1
+                        preview={"scope":scope,"rows":chosen,"rev":st.session_state.import_rev}
+                        st.session_state.import_preview=preview
+                except Exception as e:
+                    st.error(f"Could not prepare preview: {e}")
+
+            if preview:
+                st.divider()
+                st.subheader("Review extracted entries")
+                if not preview["rows"]:
+                    st.warning("No classes match the selected scope. Change the semester or section and prepare a new preview.")
+                else:
+                    st.caption("Adjust any incorrect cells before saving. Course, section, day and valid timings are required.")
+                    df=editor(frame(preview["rows"]),"import_editor_"+str(preview["rev"]))
+                    valid,errors=read_rows(df.fillna(""))
+                    missing=sum(not r.faculty or not r.room or r.faculty.strip().casefold() in {"tba","tbd","unknown","n/a"} or r.room.strip().casefold() in {"tba","tbd","unknown","n/a"} for r in valid)
+                    issues=conflicts(valid)
+                    a,b,c=st.columns(3)
+                    a.metric("Valid sessions",len(valid))
+                    b.metric("Needs resource details",missing)
+                    c.metric("Conflicting pairs",len(issues))
+                    if errors:
+                        for err in errors: st.error(err)
+                    if missing:
+                        st.warning("Missing or TBA instructors/rooms can be saved for personal planning, but must be verified for reliable resource optimization.")
+                    if issues:
+                        st.warning("Overlapping sessions detected. Saving keeps the source timetable unchanged so you can review the conflicts.")
+                        st.dataframe(detailed_conflicts(valid,issues),hide_index=True,width="stretch")
+                    if valid and len(valid)<=80:
+                        with st.expander("Weekly calendar preview"):
+                            grid(valid,DAYS[:6]+(["Sunday"] if any(r.day=="Sunday" for r in valid) else []))
+                    st.subheader("Save to workspace")
+                    action=st.radio("Save imported entries",["Replace current timetable","Append to current timetable"],horizontal=True,key="import_action_"+str(preview["rev"]))
+                    append=action.startswith("Append")
+                    output,added,skipped=unique_import(rows,valid,append)
+                    if skipped: st.info(f"{skipped} exact duplicate session(s) will be skipped.")
+                    confirmed=True
+                    if not append and rows:
+                        confirmed=st.checkbox(f"Replace the {len(rows)} sessions currently in my timetable.",key="confirm_replace_"+str(preview["rev"]))
+                    if st.button("Confirm and save",type="primary",disabled=not valid or bool(errors) or not confirmed or (append and not added),width="stretch"):
+                        st.session_state.rows=output
+                        st.session_state.rev+=1
+                        st.session_state.candidate=None
+                        st.session_state.pop("import_preview",None)
+                        st.session_state.import_notice=f"Imported {added} session(s). Current timetable: {len(output)} sessions."
+                        st.rerun()
 
 elif page in ("Schedule optimizer","Repair schedule"):
     is_repair=page=="Repair schedule"
