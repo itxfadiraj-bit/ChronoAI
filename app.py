@@ -12,6 +12,7 @@ from src.importer import extract,select,local_ai
 from src.storage import save_timetable,list_timetables,load_timetable,delete_timetable,DuplicateTimetableError
 from src.exports import csv_bytes,xlsx_bytes
 from src.benchmark import demo_cases,workspace_case,run_suite,summarize
+from src import ai_assistant as ai
 from src.import_workflow import document_token,semesters_for,sections_for,filter_document,unique_import
 
 st.set_page_config(page_title="ChronoAI | University Scheduling",page_icon="◈",layout="wide")
@@ -461,10 +462,42 @@ elif page=="AI document import":
                 st.caption("Local rules recognize section and semester names; this mode does not run a language model.")
                 ready=bool(candidates and prompt.strip())
             else:
-                prompt=st.text_area("Tell AI what to extract",placeholder="Extract Section A8 from 5th semester. Include days, times, instructors and rooms.",key="ai_request_"+token)
-                model=st.text_input("Local Ollama model",value="qwen2.5:3b",key="ollama_model_"+token)
-                st.caption("Requires Ollama and the model installed on this computer. AI may misread the source, so manually verify semester and every class.")
-                ready=bool(source["raw"].strip() and prompt.strip() and model.strip())
+                with st.container(border=True):
+                    st.subheader("Local AI assistant")
+                    st.caption("Run AI on this computer. No API key is required.")
+                    if st.button("Check AI connection",icon=":material/refresh:",width="stretch"):
+                        try:
+                            with st.spinner("Checking local Ollama…"):
+                                names=ai.installed_models()
+                            st.session_state.ollama_connection={"models":names,"error":""}
+                        except ai.AIError as e:
+                            st.session_state.ollama_connection={"models":[],"error":str(e)}
+                    connection=st.session_state.get("ollama_connection",{})
+                    names=connection.get("models",[])
+                    if names:
+                        st.success(f"Local Ollama is connected · {len(names)} installed model(s)")
+                        default_index=names.index(ai.DEFAULT_MODEL) if ai.DEFAULT_MODEL in names else 0
+                        model=st.selectbox("AI model",names,index=default_index,key="ollama_model_select")
+                    elif connection.get("error"):
+                        st.error(connection["error"])
+                    else:
+                        st.info("Open Ollama, download a local model, then check the connection.")
+                    if not names:
+                        st.code("ollama pull qwen2.5:3b",language="powershell")
+                    prompt=st.text_area("Tell AI what to extract",placeholder="Extract Section A8 from 5th semester. Include days, times, instructors and rooms.",max_chars=ai.MAX_PROMPT_CHARS,key="ai_request_"+token)
+                    if candidates:
+                        left,right=st.columns(2)
+                        if semesters:
+                            choice=left.selectbox("Limit semester",["From prompt"]+semesters,key="ai_sem_"+token)
+                            selection_sem="" if choice=="From prompt" else choice
+                        else:
+                            left.caption("No semester labels detected.")
+                        choice=right.selectbox("Limit section",["From prompt"]+sections_for(candidates,selection_sem),key="ai_sec_"+token+"_"+selection_sem)
+                        selection_section="" if choice=="From prompt" else choice
+                        st.caption("AI selects original source rows rather than writing new timings or teachers. Use a narrow scope and check that no matching classes were missed.")
+                    else:
+                        st.warning("No structured rows found. AI will attempt to read the extracted text. Its proposed classes are not source-verified; compare each field with the document.")
+                ready=bool(source["raw"].strip() and prompt.strip() and model)
 
             # Any change of file, extraction mode or filter makes the previous preview stale.
             scope=(token,mode,selection_sem,selection_section,prompt,model)
@@ -482,9 +515,22 @@ elif page=="AI document import":
                         elif mode.startswith("Text request"):
                             chosen=select(candidates,prompt)
                         else:
-                            chosen=select(local_ai(source["raw"],prompt,model),prompt)
+                            if candidates:
+                                result=ai.select_with_ai(candidates,prompt,model,selection_sem,selection_section)
+                                chosen=result.rows
+                            else:
+                                if len(source["raw"])>ai.MAX_INPUT_CHARS:
+                                    raise ai.AIError("Extracted text is too long for this AI mode. Upload a smaller document or selected pages; no text was silently discarded.")
+                                if model not in ai.installed_models():
+                                    raise ai.AIError("Model no longer available. Check the AI connection again.")
+                                chosen=select(local_ai(source["raw"],prompt,model),prompt)
                         st.session_state.import_rev=st.session_state.get("import_rev",0)+1
                         preview={"scope":scope,"rows":chosen,"rev":st.session_state.import_rev}
+                        if mode=="AI prompt (local Ollama)":
+                            if candidates:
+                                preview["source_count"]=result.candidate_count
+                            else:
+                                preview["unverified_ai"]=True
                         st.session_state.import_preview=preview
                 except Exception as e:
                     st.error(f"Could not prepare preview: {e}")
@@ -492,6 +538,10 @@ elif page=="AI document import":
             if preview:
                 st.divider()
                 st.subheader("Review extracted entries")
+                if "source_count" in preview:
+                    st.info(f"AI selected {len(preview['rows'])} of {preview['source_count']} scoped source sessions. Selections can be incomplete; compare against the source before saving.")
+                if preview.get("unverified_ai"):
+                    st.warning("AI-generated text extraction is unverified. Compare every class, time, section, room and instructor with the original document.")
                 if not preview["rows"]:
                     st.warning("No classes match the selected scope. Change the semester or section and prepare a new preview.")
                 else:
@@ -522,7 +572,10 @@ elif page=="AI document import":
                     confirmed=True
                     if not append and rows:
                         confirmed=st.checkbox(f"Replace the {len(rows)} sessions currently in my timetable.",key="confirm_replace_"+str(preview["rev"]))
-                    if st.button("Confirm and save",type="primary",disabled=not valid or bool(errors) or not confirmed or (append and not added),width="stretch"):
+                    source_reviewed=True
+                    if preview.get("unverified_ai") or "source_count" in preview:
+                        source_reviewed=st.checkbox("I checked these AI-selected or extracted sessions against the original document.",key="confirm_ai_source_"+str(preview["rev"]))
+                    if st.button("Confirm and save",type="primary",disabled=not valid or bool(errors) or not confirmed or not source_reviewed or (append and not added),width="stretch"):
                         st.session_state.rows=output
                         st.session_state.rev+=1
                         st.session_state.candidate=None
