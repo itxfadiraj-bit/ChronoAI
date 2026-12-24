@@ -51,6 +51,6 @@ def test_ocr():
     from PIL import Image,ImageDraw,ImageFont
     if not shutil.which("tesseract"): pytest.skip("Tesseract not installed")
     img=Image.new("RGB",(1000,180),"white")
-    ImageDraw.Draw(img).text((20,30),"SECTION A8 TIMETABLE",font=ImageFont.truetype("DejaVuSans.ttf",40),fill="black")
+    ImageDraw.Draw(img).text((20,30),"SECTION A8 TIMETABLE",font=ImageFont.load_default(size=40),fill="black")
     buf=io.BytesIO(); img.save(buf,format="PNG")
     raw,_=extract(buf.getvalue(),"test.png"); assert "SECTION" in raw.upper()
