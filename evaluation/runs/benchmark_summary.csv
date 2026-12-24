@@ -1,0 +1,11 @@
+scenario,algorithm,trials,requested,initial_conflicts,median_scheduled,min_scheduled,max_unassigned,max_conflicts,median_completion_pct,median_preference_pct,median_seconds,min_seconds,max_seconds,median_constraint_checks,valid_runs,complete_runs,limited_runs,proven_runs
+clean,greedy,3,4,0,4,4,0,0,100.0,58.33,0.0011,0.0011,0.0017,14,3,3,0,0
+clean,optimized,3,4,0,4,4,0,0,100.0,100.0,0.0011,0.0011,0.0012,4,3,3,0,3
+sample_clashes,greedy,3,6,2,6,6,0,0,100.0,33.33,0.0064,0.0063,0.0072,46,3,3,0,0
+sample_clashes,optimized,3,6,2,6,6,0,0,100.0,91.67,1.0,1.0,1.0,2895524,3,3,3,0
+congested,greedy,3,12,42,12,12,0,0,100.0,61.11,0.0021,0.0021,0.0022,130,3,3,0,0
+congested,optimized,3,12,42,12,12,0,0,100.0,66.67,0.5807,0.5784,0.5862,806332,3,3,3,0
+faculty_outage,greedy,3,6,2,6,6,0,0,100.0,19.44,0.0066,0.0064,0.0068,35,3,3,0,0
+faculty_outage,optimized,3,6,2,6,6,0,0,100.0,80.56,1.0,1.0,1.0,3045617,3,3,3,0
+capacity_limited,greedy,3,3,3,1,1,2,0,33.33,33.33,0.0,0.0,0.0001,3,3,0,0,0
+capacity_limited,optimized,3,3,3,1,1,2,0,33.33,33.33,0.0001,0.0001,0.0001,6,3,0,0,3

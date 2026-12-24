@@ -1,0 +1,430 @@
+{
+  "python": "3.12.10",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "repeats": 3,
+  "seconds_limit": 1.0,
+  "csp_node_limit": 15000,
+  "cases": [
+    {
+      "name": "clean",
+      "description": "Four already feasible sessions",
+      "rows": [
+        {
+          "course": "AI",
+          "section": "S1",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "CV",
+          "section": "S2",
+          "faculty": "T2",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Algorithms",
+          "section": "S1",
+          "faculty": "T2",
+          "room": "R1",
+          "day": "Tuesday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Databases",
+          "section": "S2",
+          "faculty": "T1",
+          "room": "R2",
+          "day": "Tuesday",
+          "start": "09:00",
+          "end": "10:00"
+        }
+      ],
+      "rooms": [
+        "R1",
+        "R2"
+      ],
+      "days": [
+        "Monday",
+        "Tuesday"
+      ],
+      "policy": {
+        "earliest": "08:00",
+        "latest": "19:00",
+        "slot_minutes": 30,
+        "day_weight": 6,
+        "time_weight": 4,
+        "room_weight": 2,
+        "allow_room_changes": true
+      },
+      "blocked": []
+    },
+    {
+      "name": "sample_clashes",
+      "description": "Built-in six-session sample with overlapping resources",
+      "rows": [
+        {
+          "course": "Computer Vision",
+          "section": "A1",
+          "faculty": "Instructor 1",
+          "room": "R101",
+          "day": "Monday",
+          "start": "11:00",
+          "end": "12:15"
+        },
+        {
+          "course": "Big Data",
+          "section": "A1",
+          "faculty": "Instructor 2",
+          "room": "R101",
+          "day": "Monday",
+          "start": "12:30",
+          "end": "13:45"
+        },
+        {
+          "course": "Artificial Intelligence",
+          "section": "A8",
+          "faculty": "Instructor 1",
+          "room": "R101",
+          "day": "Monday",
+          "start": "11:00",
+          "end": "12:15"
+        },
+        {
+          "course": "Parallel Computing",
+          "section": "A1",
+          "faculty": "Instructor 3",
+          "room": "R102",
+          "day": "Tuesday",
+          "start": "14:00",
+          "end": "15:15"
+        },
+        {
+          "course": "Deep Learning",
+          "section": "A2",
+          "faculty": "Instructor 2",
+          "room": "R102",
+          "day": "Tuesday",
+          "start": "14:00",
+          "end": "15:15"
+        },
+        {
+          "course": "Software Verification",
+          "section": "A8",
+          "faculty": "Instructor 4",
+          "room": "R101",
+          "day": "Thursday",
+          "start": "12:30",
+          "end": "13:45"
+        }
+      ],
+      "rooms": [
+        "R101",
+        "R102",
+        "R103"
+      ],
+      "days": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday"
+      ],
+      "policy": {
+        "earliest": "08:00",
+        "latest": "19:00",
+        "slot_minutes": 30,
+        "day_weight": 6,
+        "time_weight": 4,
+        "room_weight": 2,
+        "allow_room_changes": true
+      },
+      "blocked": []
+    },
+    {
+      "name": "congested",
+      "description": "Twelve sessions competing for two rooms",
+      "rows": [
+        {
+          "course": "Course 1",
+          "section": "S1",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 2",
+          "section": "S2",
+          "faculty": "T2",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 3",
+          "section": "S3",
+          "faculty": "T3",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 4",
+          "section": "S1",
+          "faculty": "T4",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 5",
+          "section": "S2",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 6",
+          "section": "S3",
+          "faculty": "T2",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 7",
+          "section": "S1",
+          "faculty": "T3",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 8",
+          "section": "S2",
+          "faculty": "T4",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 9",
+          "section": "S3",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 10",
+          "section": "S1",
+          "faculty": "T2",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 11",
+          "section": "S2",
+          "faculty": "T3",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 12",
+          "section": "S3",
+          "faculty": "T4",
+          "room": "R2",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        }
+      ],
+      "rooms": [
+        "R1",
+        "R2"
+      ],
+      "days": [
+        "Monday",
+        "Tuesday",
+        "Wednesday"
+      ],
+      "policy": {
+        "earliest": "08:00",
+        "latest": "12:00",
+        "slot_minutes": 30,
+        "day_weight": 6,
+        "time_weight": 4,
+        "room_weight": 2,
+        "allow_room_changes": true
+      },
+      "blocked": []
+    },
+    {
+      "name": "faculty_outage",
+      "description": "Instructor 1 unavailable on Monday",
+      "rows": [
+        {
+          "course": "Computer Vision",
+          "section": "A1",
+          "faculty": "Instructor 1",
+          "room": "R101",
+          "day": "Monday",
+          "start": "11:00",
+          "end": "12:15"
+        },
+        {
+          "course": "Big Data",
+          "section": "A1",
+          "faculty": "Instructor 2",
+          "room": "R101",
+          "day": "Monday",
+          "start": "12:30",
+          "end": "13:45"
+        },
+        {
+          "course": "Artificial Intelligence",
+          "section": "A8",
+          "faculty": "Instructor 1",
+          "room": "R101",
+          "day": "Monday",
+          "start": "11:00",
+          "end": "12:15"
+        },
+        {
+          "course": "Parallel Computing",
+          "section": "A1",
+          "faculty": "Instructor 3",
+          "room": "R102",
+          "day": "Tuesday",
+          "start": "14:00",
+          "end": "15:15"
+        },
+        {
+          "course": "Deep Learning",
+          "section": "A2",
+          "faculty": "Instructor 2",
+          "room": "R102",
+          "day": "Tuesday",
+          "start": "14:00",
+          "end": "15:15"
+        },
+        {
+          "course": "Software Verification",
+          "section": "A8",
+          "faculty": "Instructor 4",
+          "room": "R101",
+          "day": "Thursday",
+          "start": "12:30",
+          "end": "13:45"
+        }
+      ],
+      "rooms": [
+        "R101",
+        "R102",
+        "R103"
+      ],
+      "days": [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday"
+      ],
+      "policy": {
+        "earliest": "08:00",
+        "latest": "19:00",
+        "slot_minutes": 30,
+        "day_weight": 6,
+        "time_weight": 4,
+        "room_weight": 2,
+        "allow_room_changes": true
+      },
+      "blocked": [
+        [
+          "faculty",
+          "Instructor 1",
+          "Monday"
+        ]
+      ]
+    },
+    {
+      "name": "capacity_limited",
+      "description": "Three one-hour sessions but only one room and one slot",
+      "rows": [
+        {
+          "course": "Course 1",
+          "section": "S1",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 2",
+          "section": "S1",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        },
+        {
+          "course": "Course 3",
+          "section": "S1",
+          "faculty": "T1",
+          "room": "R1",
+          "day": "Monday",
+          "start": "09:00",
+          "end": "10:00"
+        }
+      ],
+      "rooms": [
+        "R1"
+      ],
+      "days": [
+        "Monday"
+      ],
+      "policy": {
+        "earliest": "09:00",
+        "latest": "10:00",
+        "slot_minutes": 60,
+        "day_weight": 6,
+        "time_weight": 4,
+        "room_weight": 2,
+        "allow_room_changes": true
+      },
+      "blocked": []
+    }
+  ],
+  "notes": [
+    "The chronological first-fit greedy baseline and CSP use the same constraints and utility weights.",
+    "Preference denominator includes all requested sessions; unassigned sessions earn zero utility.",
+    "Zero conflicts does not imply a complete solution.",
+    "Times vary with hardware, load and search budget; heuristics need not dominate greedy on every input.",
+    "Search-state counts have different meanings for greedy and CSP; candidate checks and wall time are also shown."
+  ]
+}
