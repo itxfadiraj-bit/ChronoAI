@@ -2,10 +2,14 @@ from datetime import date,timedelta,time
 from dataclasses import asdict
 from html import escape
 from pathlib import Path
+import sqlite3
 import pandas as pd
+from openpyxl.utils.exceptions import IllegalCharacterError
 import streamlit as st
 from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics,SchedulePolicy,resource_missing,UNKNOWN_RESOURCES,ResourceBlock,repair_affected,repair_schedule
 from src.importer import extract,select,local_ai
+from src.storage import save_timetable,list_timetables,load_timetable,delete_timetable,DuplicateTimetableError
+from src.exports import csv_bytes,xlsx_bytes
 from src.import_workflow import document_token,semesters_for,sections_for,filter_document,unique_import
 
 st.set_page_config(page_title="ChronoAI | University Scheduling",page_icon="◈",layout="wide")
@@ -157,13 +161,120 @@ def detailed_conflicts(rows, issues):
         records.append({"First class":class_label(issue["lesson_1"]-1,rows),"Second class":class_label(issue["lesson_2"]-1,rows),"Shared resource":"; ".join(resources)})
     return pd.DataFrame(records,columns=["First class","Second class","Shared resource"])
 
+def timetable_downloads(rows, key, *, calendar=False):
+    """Export the entire selected timetable, not just the visible section."""
+    a,b=st.columns(2)
+    a.download_button("Download CSV",csv_bytes(rows),"chronoai_timetable.csv","text/csv",disabled=not rows,key=key+"_csv")
+    try:
+        b.download_button("Download Excel (.xlsx)",xlsx_bytes(rows),"chronoai_timetable.xlsx",
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                          disabled=not rows,key=key+"_xlsx")
+    except (ValueError,IllegalCharacterError):
+        b.error("Excel cannot export one or more characters. Edit the affected class details.")
+    if calendar:
+        monday=date.today()-timedelta(days=date.today().weekday())
+        start=st.date_input("First Monday of semester",monday,key=key+"_monday")
+        if start.weekday()==0:
+            st.download_button("Download Calendar (.ics)",ics(rows,start),"chronoai.ics","text/calendar",disabled=not rows,key=key+"_ics")
+        else:
+            st.info("Select a Monday.")
+
+
+def saved_timetables_page(rows):
+    page_header("Saved timetables","Create named snapshots, reopen them later, or download a copy.")
+    st.caption("Local single-user storage. Snapshots persist on this computer; workspace edits are not saved automatically. Do not use this database for public multi-user hosting.")
+    notice=st.session_state.pop("saved_notice",None)
+    if notice:
+        st.success(notice)
+    try:
+        records=list_timetables()
+    except (sqlite3.Error,OSError,ValueError) as e:
+        st.error(f"Unable to open the local timetable database: {e}")
+        return
+    a,b,c=st.columns(3)
+    a.metric("Saved timetables",len(records))
+    b.metric("Active class sessions",len(rows))
+    c.metric("Stored class sessions",sum(r.session_count for r in records))
+    with st.container(border=True):
+        st.subheader("Save current timetable")
+        if not rows:
+            st.info("Add, import or load class sessions before saving a snapshot.")
+        name=st.text_input("Timetable name",placeholder="e.g. Fall 2026 Demo",max_chars=100,key="snapshot_name")
+        existing=next((r for r in records if r.name.casefold()==name.strip().casefold()),None)
+        overwrite=False
+        if existing is not None:
+            overwrite=st.checkbox(f"Overwrite the saved timetable: {existing.name}",
+                                  key=f"snapshot_overwrite_{existing.id}_{existing.updated_at}_{st.session_state.rev}")
+        if st.button("Save timetable",type="primary",width="stretch",
+                     disabled=not rows or not name.strip() or (existing is not None and not overwrite)):
+            try:
+                save_timetable(name,rows,overwrite=overwrite)
+                st.session_state.saved_notice=f"Saved {len(rows)} class sessions as {name.strip()}."
+                st.rerun()
+            except DuplicateTimetableError as e:
+                st.warning(str(e))
+            except (sqlite3.Error,OSError,ValueError) as e:
+                st.error(f"Unable to save timetable: {e}")
+    st.subheader("Your saved snapshots")
+    if not records:
+        st.info("No snapshots saved yet.")
+        return
+    st.dataframe(pd.DataFrame([{"Timetable":r.name,"Class sessions":r.session_count,
+                                "Updated (UTC)":r.updated_at} for r in records]),
+                 hide_index=True,width="stretch")
+    by_id={r.id:r for r in records}
+    chosen=st.selectbox("Select saved timetable",list(by_id),
+                        format_func=lambda i:f"{by_id[i].name} · {by_id[i].session_count} sessions",
+                        key="snapshot_selected")
+    if chosen not in by_id:
+        return
+    selected=by_id[chosen]
+    try:
+        snapshot=load_timetable(chosen)
+    except (sqlite3.Error,OSError,ValueError) as e:
+        st.error(f"Unable to read saved timetable: {e}")
+        return
+    st.subheader("Snapshot preview")
+    st.dataframe(frame(snapshot),hide_index=True,width="stretch")
+    with st.expander("Weekly calendar preview"):
+        grid(snapshot,DAYS[:6]+(["Sunday"] if any(r.day=="Sunday" for r in snapshot) else []))
+    timetable_downloads(snapshot,"saved_export")
+    st.divider()
+    a,b=st.columns(2)
+    with a:
+        st.markdown("**Open in workspace**")
+        confirmed=not rows or st.checkbox(f"Replace the {len(rows)} active class sessions.",
+                    key=f"snapshot_load_{chosen}_{st.session_state.rev}")
+        if st.button("Load saved timetable",type="primary",width="stretch",disabled=not confirmed):
+            st.session_state.rows=list(snapshot)
+            st.session_state.rev+=1
+            st.session_state.candidate=None
+            st.session_state.pop("import_preview",None)
+            st.session_state.pop("manual_feedback",None)
+            st.session_state.saved_notice=f"Loaded {selected.name}. Open My timetable or Overview to edit or view it."
+            st.rerun()
+        st.button("Open My timetable",on_click=navigate,args=("My timetable",),width="stretch")
+    with b:
+        st.markdown("**Delete snapshot**")
+        st.caption("Deleting a snapshot does not delete the active workspace.")
+        confirmed_delete=st.checkbox(f"Permanently delete {selected.name}.",key=f"snapshot_delete_{chosen}")
+        if st.button("Delete saved timetable",width="stretch",disabled=not confirmed_delete):
+            try:
+                deleted=delete_timetable(chosen)
+                st.session_state.saved_notice=f"Deleted {selected.name}." if deleted else "Snapshot was already removed."
+                st.rerun()
+            except (sqlite3.Error,OSError,ValueError) as e:
+                st.error(f"Unable to delete timetable: {e}")
+
+
 if "rows" not in st.session_state:
     st.session_state.rows=[]; st.session_state.rev=0
 if "candidate" not in st.session_state: st.session_state.candidate=None
-PAGES=["Overview","My timetable","AI document import","Schedule optimizer","Repair schedule","Evaluation"]
+PAGES=["Overview","My timetable","Saved timetables","AI document import","Schedule optimizer","Repair schedule","Evaluation"]
 NAV_LABELS={
     "Overview":"◈   Overview",
     "My timetable":"▦   My timetable",
+    "Saved timetables":"▣   Saved timetables",
     "AI document import":"↥   AI document import",
     "Schedule optimizer":"✦   Schedule optimizer",
     "Repair schedule":"↻   Repair schedule",
@@ -179,7 +290,7 @@ with st.sidebar:
         st.session_state.rows=rows; st.session_state.rev+=1
         st.session_state.candidate=None
         st.success("Sample loaded")
-    st.caption("Session only · Export to save your timetable.")
+    st.caption("Local workspace · Save snapshots in Saved timetables.")
 rows=st.session_state.rows
 
 if page=="Overview":
@@ -264,12 +375,11 @@ elif page=="My timetable":
     else:
         st.caption("Your timetable will appear here after adding a class.")
     st.subheader("Export")
-    a,b=st.columns(2)
-    a.download_button("Download CSV",frame(rows).to_csv(index=False),"chronoai_timetable.csv","text/csv",disabled=not rows)
-    monday=date.today()-timedelta(days=date.today().weekday())
-    start=b.date_input("First Monday of semester",monday)
-    if start.weekday()==0: b.download_button("Download Calendar (.ics)",ics(rows,start),"chronoai.ics","text/calendar",disabled=not rows)
-    else: b.info("Select a Monday.")
+    timetable_downloads(rows,"active_export",calendar=True)
+    st.button("Save a named snapshot",on_click=navigate,args=("Saved timetables",))
+
+elif page=="Saved timetables":
+    saved_timetables_page(rows)
 
 elif page=="AI document import":
     page_header("Document import","Read a timetable, choose your classes, then review and save the result.")
@@ -573,7 +683,7 @@ elif page in ("Schedule optimizer","Repair schedule"):
                         st.dataframe(pd.DataFrame(changes),hide_index=True,width="stretch")
                     else:
                         st.info("All original assignments were preserved.")
-            st.download_button("Export proposed schedule (CSV)",frame(output).to_csv(index=False),"proposed_schedule.csv","text/csv",disabled=not output)
+            st.download_button("Export proposed schedule (CSV)",csv_bytes(output),"proposed_schedule.csv","text/csv",disabled=not output)
             if st.button("Apply this schedule",type="primary",disabled=not safe_to_apply,width="stretch"):
                 st.session_state.rows=output
                 st.session_state.rev+=1
