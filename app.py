@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics,SchedulePolicy,resource_missing,UNKNOWN_RESOURCES
+from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics,SchedulePolicy,resource_missing,UNKNOWN_RESOURCES,ResourceBlock,repair_affected,repair_schedule
 from src.importer import extract,select,local_ai
 from src.import_workflow import document_token,semesters_for,sections_for,filter_document,unique_import
 
@@ -420,7 +420,7 @@ elif page=="AI document import":
 
 elif page in ("Schedule optimizer","Repair schedule"):
     is_repair=page=="Repair schedule"
-    page_header(page,"Configure real teaching resources and search for a conflict-free, preference-aware timetable." if not is_repair else "Block an unavailable room or instructor and search for a low-disruption alternative.")
+    page_header(page,"Configure real teaching resources and search for a conflict-free, preference-aware timetable." if not is_repair else "Identify unavailable resources and repair only the sessions that need to change.")
     if not rows:
         st.info("Add or import sessions first.")
     else:
@@ -442,62 +442,115 @@ elif page in ("Schedule optimizer","Repair schedule"):
             allow_move=st.checkbox("Allow room changes",value=True,key=prefix+"_room_move")
             st.caption("Every required session retains its original duration. Original start times are also considered when they fit the teaching window.")
             blocked=[]
+            blocks_valid=True
+            unlock=False
             if is_repair:
-                st.subheader("Resource unavailable")
-                kind=st.radio("Unavailable resource",["room","faculty"],horizontal=True,key=prefix+"_kind")
-                names=rooms if kind=="room" else known_faculty
-                left,right=st.columns(2)
-                target=left.selectbox("Resource",names,key=prefix+"_target_"+kind) if names else ""
-                off=right.selectbox("Unavailable on",DAYS,key=prefix+"_off")
-                if target:
-                    blocked=[(kind,target,off)]
+                st.subheader("Resource unavailability")
+                block_count=st.number_input("Number of unavailable resources",min_value=1,max_value=8,value=1,step=1,key="repair_block_count")
+                for idx in range(int(block_count)):
+                    key=f"repair_block_{idx}_"
+                    with st.expander(f"Unavailability {idx+1}",expanded=True):
+                        kind=st.radio("Unavailable resource",["room","faculty"],horizontal=True,key=key+"kind",format_func=lambda x:"Classroom" if x=="room" else "Instructor")
+                        names=list(dict.fromkeys(known_rooms+rooms)) if kind=="room" else known_faculty
+                        left,right=st.columns(2)
+                        target=left.selectbox("Resource",names,key=key+"target_"+kind) if names else ""
+                        off=right.selectbox("Unavailable on",DAYS,key=key+"off")
+                        full=st.checkbox("Unavailable for the whole day",value=True,key=key+"full")
+                        start_block=end_block=None
+                        if not full:
+                            a,b=st.columns(2)
+                            start_block=a.time_input("Unavailable from",value=time(9),step=300,key=key+"start").strftime("%H:%M")
+                            end_block=b.time_input("Unavailable until",value=time(12),step=300,key=key+"end").strftime("%H:%M")
+                        if not target:
+                            blocks_valid=False
+                            st.warning("Choose a known resource.")
+                        else:
+                            try:
+                                block=ResourceBlock(kind,target,off,start_block,end_block)
+                                if block not in blocked:
+                                    blocked.append(block)
+                            except ValueError as e:
+                                blocks_valid=False
+                                st.error(str(e))
+                unlock=st.checkbox("Allow changes to unaffected sessions if necessary",value=False,key="repair_unlock")
+                st.caption("By default, all unaffected sessions are locked. Unlock only when the restricted repair cannot schedule every class.")
         with st.expander("Preference priorities and search budget",expanded=True):
             a,b,c=st.columns(3)
             day_weight=a.slider("Keep original day",0,10,6,key=prefix+"_day_weight")
             time_weight=b.slider("Keep original start time",0,10,4,key=prefix+"_time_weight")
             room_weight=c.slider("Keep original room",0,10,2,key=prefix+"_room_weight")
             budget=st.selectbox("Search budget (seconds)",[3,5,10],key=prefix+"_budget")
-            st.caption("Higher weights give a preference more importance. The number of scheduled classes always takes priority over preference points.")
+            st.caption("Repair prioritizes scheduled count, then unchanged assignments, then weighted preferences." if is_repair else "Higher weights give a preference more importance. The number of scheduled classes always takes priority over preference points.")
         policy=None
         try:
             policy=SchedulePolicy(earliest=earliest.strftime("%H:%M"),latest=latest.strftime("%H:%M"),slot_minutes=step,day_weight=day_weight,time_weight=time_weight,room_weight=room_weight,allow_room_changes=allow_move)
         except ValueError as e:
             st.error(str(e))
-        settings=(st.session_state.rev,page,tuple(rooms),tuple(days),tuple(blocked),policy,budget)
+        if is_repair and policy and blocks_valid and blocked and rows:
+            affected=repair_affected(rows,rooms,days,blocked,policy)
+            st.subheader("Impact analysis")
+            st.info(f"{len(affected)} session(s) currently affected · {len(rows)-len(affected)} unaffected.")
+            if affected:
+                with st.expander("Affected sessions and reasons",expanded=True):
+                    impact=[{"Session":i+1,"Course":rows[i].course,"Section":rows[i].section,"Reason":"; ".join(reasons)} for i,reasons in sorted(affected.items())]
+                    st.dataframe(pd.DataFrame(impact),hide_index=True,width="stretch")
+            else:
+                st.caption("No original assignment violates the chosen unavailability or scheduling constraints.")
+        settings=(st.session_state.rev,page,tuple(rooms),tuple(days),tuple(blocked),policy,budget,blocks_valid,unlock)
         candidate=st.session_state.candidate
         if candidate and (not isinstance(candidate,dict) or candidate.get("settings")!=settings):
             st.session_state.candidate=None
             candidate=None
-        ready=bool(rooms and days and policy and not missing and (not is_repair or blocked))
+        ready=bool(rooms and days and policy and not missing and (not is_repair or (blocked and blocks_valid)))
         if st.button("Find conflict-free schedule",type="primary",disabled=not ready,width="stretch"):
             st.session_state.candidate=None
             candidate=None
             try:
                 with st.spinner("Searching with CSP, MRV, forward checking and utility optimization…"):
-                    output,metrics=solve(rows,rooms,days,blocked,policy=policy,seconds_limit=budget)
+                    if is_repair:
+                        output,metrics=repair_schedule(rows,rooms,days,blocked,policy=policy,allow_move_unaffected=unlock,seconds_limit=budget)
+                    else:
+                        output,metrics=solve(rows,rooms,days,policy=policy,seconds_limit=budget)
                 candidate={"output":output,"metrics":metrics,"settings":settings}
                 st.session_state.candidate=candidate
             except ValueError as e:
-                st.error(f"Cannot optimize: {e}")
+                st.error(f"Cannot {'repair' if is_repair else 'optimize'}: {e}")
         if candidate:
             output,m=candidate["output"],candidate["metrics"]
             st.divider()
-            st.subheader("Optimization result")
+            st.subheader("Repair result" if is_repair else "Optimization result")
             a,b,c,d=st.columns(4)
             a.metric("Scheduled",f"{m['scheduled']}/{m['requested']}")
             b.metric("Conflicts",m["conflicts"],delta=m["conflicts"]-len(conflicts(rows)),delta_color="inverse")
             c.metric("Preferences retained",f"{m['preference_pct']}%")
             d.metric("Solve time",f"{m['seconds']:.3f}s")
-            if m["complete"] and m["conflicts"]==0:
-                st.success("All required sessions scheduled without resource conflicts.")
+            safe_to_apply=m["complete"] and m["conflicts"]==0 and m.get("blocked_assignments",0)==0
+            if safe_to_apply:
+                st.success("All required sessions scheduled without resource conflicts or unavailability violations." if is_repair else "All required sessions scheduled without resource conflicts.")
             else:
-                st.error("Incomplete schedule: the current timetable cannot be replaced.")
+                st.error("Incomplete or invalid schedule: the current timetable cannot be replaced.")
+                if is_repair and not unlock:
+                    st.info("If no complete repair is found, try unlocking unaffected sessions or widening the available room/day/time options.")
+            if is_repair:
+                a,b,c,d=st.columns(4)
+                a.metric("Affected sessions",m["affected_count"])
+                b.metric("Changed sessions",m["changed_count"])
+                c.metric("Unchanged sessions",m["unchanged_count"])
+                d.metric("Unavailable resource violations",m["blocked_assignments"])
+                st.caption(f"Locked original sessions: {m['locked_count']} · Unaffected sessions moved: {m['unaffected_moved']}")
+                if m["changes"]:
+                    with st.expander("Repair changes and reasons",expanded=True):
+                        changes=pd.DataFrame(m["changes"])
+                        st.dataframe(changes,hide_index=True,width="stretch")
+                        st.download_button("Export repair change report (CSV)",changes.to_csv(index=False),"repair_changes.csv","text/csv")
+                elif safe_to_apply:
+                    st.info("No assignment changes were necessary.")
             if m["unscheduled"]:
                 st.warning("Unscheduled: "+", ".join(m["unscheduled"]))
             if m["search_limited"]:
                 st.warning("Search budget reached. Best feasible result shown; global optimality is not guaranteed.")
             elif m["optimality_proven"]:
-                st.caption("Search completed; the best objective within the configured finite domain is proven.")
+                st.caption("Minimum disruption is proven within the configured finite domain and locks." if is_repair else "Search completed; the best objective within the configured finite domain is proven.")
             st.write("Preference breakdown")
             a,b,c=st.columns(3)
             for col,label,key in [(a,"Original day","day_retained_pct"),(b,"Original start time","time_retained_pct"),(c,"Original room","room_retained_pct")]:
@@ -508,7 +561,7 @@ elif page in ("Schedule optimizer","Repair schedule"):
             if output:
                 with st.expander("Weekly calendar preview",expanded=True):
                     grid(output,days)
-            if m["complete"]:
+            if m["complete"] and not is_repair:
                 changes=[]
                 for before,after in zip(rows,output):
                     old=(before.day,minutes(before.start),before.room.casefold())
@@ -521,7 +574,7 @@ elif page in ("Schedule optimizer","Repair schedule"):
                     else:
                         st.info("All original assignments were preserved.")
             st.download_button("Export proposed schedule (CSV)",frame(output).to_csv(index=False),"proposed_schedule.csv","text/csv",disabled=not output)
-            if st.button("Apply this schedule",type="primary",disabled=not m["complete"] or m["conflicts"]!=0,width="stretch"):
+            if st.button("Apply this schedule",type="primary",disabled=not safe_to_apply,width="stretch"):
                 st.session_state.rows=output
                 st.session_state.rev+=1
                 st.session_state.candidate=None
