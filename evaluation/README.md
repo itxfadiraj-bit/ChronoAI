@@ -48,6 +48,10 @@ The developer ran the CLI and shared the result in the development conversation 
 
 All displayed output conflict counts were zero. Four cases completed in all three runs of each algorithm; the fifth was deliberately incomplete (zero complete runs, two sessions unassigned). CSP improved the observed preference score in the first four scenarios and tied in the capacity-limited case. It was slower in most cases. Search limits and timing vary. These synthetic results do not prove dominance, optimality or institutional-scale feasibility.
 
+## Final integrated regression
+
+On 24 December 2026, the Windows developer ran the full suite on clean, synchronized main: 79 passed in 52.98 seconds, with no skipped or failed tests. The main history contained 24 non-merge commits before this final documentation update. See [final_verification.md](final_verification.md). This is separate from the 30-trial benchmark and is not a live-model accuracy result.
+
 ## Files and CI
 
 - runs/benchmark_trials.csv: one row per actual run, including validation issues and completeness.

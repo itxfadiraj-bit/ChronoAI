@@ -4,7 +4,7 @@ The project is being developed by a two-member team. The team reports that the c
 
 | Member | Completed work reported at this checkpoint | Remaining responsibilities (planned, not yet credited) |
 |---|---|---|
-| Fahad Ali | Primary student developer. Defined project requirements, integrated AI-assisted source and tests in VS Code, managed Git branches/commits/workflows and pull requests, troubleshot installation and branch issues, demonstrated document import and optimizer, and ran the 30-trial benchmark. | Final local Ollama setup, complete branch integration, final regression and GitHub verification. |
+| Fahad Ali | Primary student developer. Defined project requirements, integrated AI-assisted source and tests in VS Code, managed Git branches/commits/workflows and pull requests, troubleshot installation and branch issues, demonstrated document import and optimizer, ran the 30-trial benchmark, installed and connected Ollama, resolved the final app merge conflict using the combined code, and demonstrated a clean main branch with 24 non-merge commits and 79 passing tests. | Record the demo, verify the final CI status and compare the live AI preview against its source. |
 | Erva Farooq | Team member. No completed technical contribution has been reported at this checkpoint. | Independent reproducibility testing, OCR/import ground-truth review, repair edge-case testing, documentation verification and demo preparation. Record actual results and any own code/documentation changes once performed. |
 
 No contribution percentage is assigned without evidence. The plan above is a division of remaining work, not a claim that it is already complete. Student roll numbers are reserved for the university submission rather than this public repository.
@@ -32,7 +32,7 @@ No contribution percentage is assigned without evidence. The plan above is a div
 
 | Member | Evidence / link | Status |
 |---|---|---|
-| Fahad Ali | Repository history, shared development screenshots and benchmark outputs | Work reported and observed; verify final commit IDs and authors |
+| Fahad Ali | Repository history, shared development screenshots and benchmark outputs | Work reported and observed, including final Windows regression and main history count. Individual commit authors can be inspected in Git. |
 | Erva Farooq | Add actual commit/PR links, test report or reviewed changes when completed | Pending |
 
 ## Development process

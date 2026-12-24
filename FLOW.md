@@ -10,7 +10,7 @@ flowchart LR
     UI --> I["File intake - importer.py"]
     I --> N["Tables, PDF text, OCR and normalization"]
     N --> F["Scope and duplicate checks - import_workflow.py"]
-    F -. "Optional local prompt, integration branch" .-> A["Source-row selection - ai_assistant.py"]
+    F -. "Optional local prompt" .-> A["Source-row selection - ai_assistant.py"]
     A -. "Candidate IDs only" .-> F
     F --> R["Editable review and validation"]
     UI --> M["Manual class-session forms"]
@@ -28,7 +28,7 @@ flowchart LR
     G --> X["CSV / JSON trial evidence"]
 ```
 
-The optional source-grounded model branch is tested with mocked responses but requires final integration and live inference verification. The existing experimental raw-text LLM route does not provide the same source-ID guarantees. Structured import is independent of both.
+The integrated optional source-grounded model is tested with mocked responses. Local model discovery was demonstrated with qwen2.5:3b on Windows. The experimental raw-text fallback does not provide the same source-ID guarantees and requires explicit review. Structured import is independent of both.
 
 ## 2. Input-to-workspace pipeline
 
@@ -54,7 +54,7 @@ Each source row is normalized to course, section, faculty, room, weekday, start 
 
 Structured mode recognizes column aliases and the supported weekly-grid layout. OCR uses grayscale, autocontrast, optional upscaling and a local Tesseract subprocess; images are processed using temporary files. The fixed grid convention (G-L = Monday-Saturday; unmarked 1-7 = PM) must be checked against the document.
 
-### Prompt assistant (intended final AI branch)
+### Prompt assistant (integrated)
 
 1. Scope already parsed candidates by semester and section, including labels inferred from user request.
 2. Reject an oversized candidate set (more than 40) and contradictory/ambiguous selection instead of silently truncating. The prompt/input character limits are 2,000 and 16,000.
@@ -139,4 +139,4 @@ Both methods receive the same inputs, room/day domain, time budget and utility w
 
 ## 7. Boundaries and error handling
 
-No authorization system or shared public database is implemented. The app is a local educational planner. It does not change university systems automatically. Inputs may contain inconsistent data; import review is required. Optimization is bounded and cannot guarantee feasibility under insufficient resources. Current model download/live inference and final branch integration must be confirmed before the submission demo.
+No authorization system or shared public database is implemented. The app is a local educational planner. It does not change university systems automatically. Inputs may contain inconsistent data; import review is required. Optimization is bounded and cannot guarantee feasibility under insufficient resources. The app detected the local model and correctly required the semester for an ambiguous section. Verify the actual preview rows against the original source in the submission demo.

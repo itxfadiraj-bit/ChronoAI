@@ -32,7 +32,7 @@ The intentionally limited-capacity case achieved zero conflicts but scheduled on
 
 ChatGPT produced and reviewed substantial portions of the source, test and documentation content. Integrating that work required running the application, interpreting errors, resolving dependencies, inspecting Git history and verifying actual behavior. AI-generated code cannot be assumed correct solely because it looks plausible; examples of branch mismatch, OCR portability and incomplete schedule handling motivated explicit diagnostics and tests.
 
-The optional source-grounded local AI component is designed to select existing source record IDs instead of inventing class details. Mocked model-response tests verify the protocol and guards. Actual model download, live inference, final branch integration and comparison against real source records still require verification at this checkpoint. The LLM does not replace the deterministic CSP algorithm.
+The optional source-grounded local AI component is designed to select existing source record IDs instead of inventing class details. Mocked model-response tests verify the protocol and guards. Final integration was verified on the clean main branch with 79 passing tests. The Windows UI detected qwen2.5:3b and rejected an ambiguous request until a semester was specified. The developer reported completing the corrected request; exact model-selected rows and latency remain unrecorded. The LLM does not replace the deterministic CSP algorithm.
 
 ## Limitations and future improvements
 
@@ -45,4 +45,4 @@ The optional source-grounded local AI component is designed to select existing s
 
 ## Final reflection to be completed by both members
 
-Each member should record a short truthful account of what they personally implemented, reviewed or tested, one technical challenge they investigated, the evidence of their work and one improvement they would make. Record the actual final model test and final repository test/CI outcome before submitting. Planned contributions do not count as completed work until performed.
+Each member should record a short truthful account of what they personally implemented, reviewed or tested, one technical challenge they investigated, the evidence of their work and one improvement they would make. The final Windows suite and local model discovery are recorded in evaluation/final_verification.md. Verify the actual model preview against its source and inspect the final CI run before submitting. Planned contributions do not count as completed work until performed.
