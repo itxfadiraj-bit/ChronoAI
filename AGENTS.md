@@ -7,7 +7,7 @@ B01 UMT Introduction to AI CCP: generate and repair feasible university weekly t
 - app.py: Streamlit pages, session state, user confirmations and orchestration.
 - src/engine.py: immutable Lesson, normalization assumptions, pure constraints, optimizer, repair, calendar export.
 - src/importer.py and src/import_workflow.py: local file extraction, OCR, semester/section filtering and duplicate detection.
-- src/ai_assistant.py: optional source-grounded local model client, when integrated. Do not replace deterministic constraint validation with LLM output.
+- src/ai_assistant.py: optional integrated source-grounded local model client. Do not replace deterministic constraint validation with LLM output.
 - src/storage.py and src/exports.py: transactional local snapshots and safe data exports.
 - src/benchmark.py: deterministic fixture cases, independent verification, comparable trial/summary generation.
 - tests/: unit and Streamlit AppTest verification; samples/: synthetic inputs; evaluation/: measured output and methodology.

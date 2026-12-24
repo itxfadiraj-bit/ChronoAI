@@ -23,9 +23,9 @@ ChronoAI is an educational decision-support prototype, not an official universit
 | Downloads | CSV, formatted Excel (class list and weekly view), calendar (.ics), and repair/evaluation reports. |
 | Evaluation | Repeated greedy/CSP trials, independent constraint validation, comparison charts and CSV evidence. |
 | GitHub Actions | Main test CI and a dedicated synthetic benchmark workflow; confirm final branch checks on GitHub. |
-| Optional AI prompt | A local Ollama integration branch implements source-row-ID selection and response validation. Integration into the final main branch and live model inference are pending at this documentation checkpoint. Structured filters and rule-based text requests do not require Ollama. |
+| Optional AI prompt | The integrated local Ollama assistant selects source-row IDs and validates responses. The Windows app detected the installed qwen2.5:3b model. A live request correctly required semester disambiguation; the developer reported completing the retry, but the exact resulting rows were not independently recorded. Structured filters and rule-based text requests do not require Ollama. |
 
-The original import implementation includes an experimental local raw-text LLM mode. Its outputs are unverified and it must not be confused with the improved, source-grounded selection implementation. The latter is the intended final integration. The core CSP engine, repair, storage and evaluation do not use an LLM.
+The import implementation also includes an experimental local raw-text LLM fallback for documents without recognizable rows. Its outputs are unverified and must not be confused with source-grounded selection. Both require source review before saving. The core CSP engine, repair, storage and evaluation do not use an LLM.
 
 ## Technology stack
 
@@ -72,7 +72,7 @@ python3 -m venv .venv
 
 1. Click **Load sample timetable** or open **My timetable** and add entries.
 2. For document import, choose **AI document import**, upload a supported file and click **Read document**. Inspect extracted text and detected sessions.
-3. Choose **Structured filters** or **Text request (section / semester)**. Specify one semester if labels repeat, and choose the desired section. For a local LLM use the relevant AI prompt mode only after installing the model.
+3. Choose **Structured filters** or **Text request (section / semester)**. Specify one semester if labels repeat, and choose the desired section. For a local LLM, select AI prompt (local Ollama), click Check AI connection, choose an installed model, enter a request and narrow the semester/section when necessary.
 4. Click **Prepare preview**. Verify course, section, teacher, room, day and exact times. Correct missing values; choose append or replace and confirm saving.
 5. In **Schedule optimizer**, provide actual available rooms/days, teaching hours, slot spacing, room-change permission, utility weights and search budget. Click **Find conflict-free schedule**. Review completeness, conflicts, preference breakdown and search-limit status. Apply only a complete, validated proposal.
 6. In **Repair schedule**, configure at least one resource outage (all day or a time range). See affected sessions, preserve unaffected sessions by default, and review before applying a complete result.
@@ -117,7 +117,7 @@ Run the suite with the same executable used by the app:
 .\.venv\Scripts\python.exe -m src.benchmark --repeats 3 --seconds-limit 1 --output-dir evaluation/runs
 ```
 
-The benchmark executes 30 measured trials: 5 fixed synthetic scenarios × 2 algorithms × 3 repeats. Both methods use identical case constraints; the evaluation includes impossible capacity to demonstrate that zero conflicts do not necessarily mean complete scheduling. See [evaluation/README.md](evaluation/README.md) and the generated trial/summary/config files for actual results. A branch-compatible development run had 68 passing tests, including the dashboard tests; final Windows and GitHub test counts must be checked after integration. The source-grounded AI tests use mocked local model responses, not live model accuracy testing.
+The benchmark executes 30 measured trials: 5 fixed synthetic scenarios × 2 algorithms × 3 repeats. Both methods use identical case constraints; the evaluation includes impossible capacity to demonstrate that zero conflicts do not necessarily mean complete scheduling. See [evaluation/README.md](evaluation/README.md) and the generated trial/summary/config files for actual results. On 24 December 2026, the integrated Windows main branch was up to date with origin/main, its working tree was clean, it had 24 non-merge commits, and the full regression suite reported **79 passed in 52.98 seconds** (no skips or failures). See [final verification](evaluation/final_verification.md). The source-grounded AI tests use mocked local model responses, not live model accuracy testing.
 
 ## Project structure
 
@@ -128,7 +128,7 @@ ChronoAI/
     engine.py                   Lesson, constraints, CSP and repair
     importer.py                 File parsing and OCR
     import_workflow.py          Scope, previews and duplicate handling
-    ai_assistant.py             Source-grounded AI (integration branch)
+    ai_assistant.py             Source-grounded local AI
     storage.py                  SQLite snapshots
     exports.py                  Safe CSV and XLSX exports
     benchmark.py                Synthetic cases, metrics and CLI
@@ -155,7 +155,7 @@ Search is budget-bounded. A feasible result may not be globally optimal, and an 
 
 ## Final submission checklist
 
-- Verify source-grounded AI integration and actual local model behavior or explicitly document any unresolved limitation.
+- Integrated source-grounded AI and verified local model discovery. Compare the live preview with the source during the recorded demonstration; no quantitative LLM accuracy is claimed.
 - Verify final main branch CI, reproducible tests, synthetic benchmark files and meaningful commit history.
 - Confirm team details and real contributions in CONTRIBUTING.md; do not invent participation.
 - Submit repository ZIP, accessible GitHub link and approximately 2–3 minute recorded working demonstration. Bring the runnable system for compulsory live demo and individual viva. A slide deck and paid deployment are not required by the supplied brief.
