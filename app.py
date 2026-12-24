@@ -4,12 +4,14 @@ from html import escape
 from pathlib import Path
 import sqlite3
 import pandas as pd
+import altair as alt
 from openpyxl.utils.exceptions import IllegalCharacterError
 import streamlit as st
 from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics,SchedulePolicy,resource_missing,UNKNOWN_RESOURCES,ResourceBlock,repair_affected,repair_schedule
 from src.importer import extract,select,local_ai
 from src.storage import save_timetable,list_timetables,load_timetable,delete_timetable,DuplicateTimetableError
 from src.exports import csv_bytes,xlsx_bytes
+from src.benchmark import demo_cases,workspace_case,run_suite,summarize
 from src.import_workflow import document_token,semesters_for,sections_for,filter_document,unique_import
 
 st.set_page_config(page_title="ChronoAI | University Scheduling",page_icon="◈",layout="wide")
@@ -691,23 +693,102 @@ elif page in ("Schedule optimizer","Repair schedule"):
                 st.rerun()
 
 else:
-    page_header("Algorithm evaluation","Compare first-fit greedy scheduling with heuristic CSP search and utility optimization.")
-    if not rows:
-        st.info("Load or create a timetable first.")
-    elif st.button("Run baseline comparison",type="primary"):
-        rooms=sorted({r.room for r in rows if r.room.strip().casefold() not in UNKNOWN_RESOURCES})
-        if any(resource_missing(r) for r in rows):
-            st.error("Complete resource fields first, including TBA instructors and rooms.")
+    page_header("Algorithm evaluation","Measure scheduling quality and computational cost against the greedy baseline.")
+    scenario_labels={
+        "all":"All five synthetic scenarios",
+        "clean":"Clean timetable",
+        "sample_clashes":"Sample clashes",
+        "congested":"Congested timetable",
+        "faculty_outage":"Faculty unavailable",
+        "capacity_limited":"Limited capacity",
+        "active":"Current timetable",
+    }
+    demos=demo_cases()
+    a,b,c=st.columns([2,1,1])
+    selection=a.selectbox("Benchmark scenario",list(scenario_labels),format_func=lambda k:scenario_labels[k],key="eval_case")
+    repeats=b.number_input("Trials per algorithm",min_value=1,max_value=3,value=1,step=1,key="eval_repeats")
+    budget=c.selectbox("Time budget per run (s)",[0.5,1.0,2.0],index=1,key="eval_budget")
+    if selection=="active":
+        cases=(workspace_case(rows),) if rows else ()
+    else:
+        cases=demos if selection=="all" else tuple(x for x in demos if x.name==selection)
+    st.caption(f"{len(cases)*2*int(repeats)} paired algorithm trials. Both algorithms use identical rooms, days, teaching windows and utility weights.")
+    if len(cases)==1:
+        st.caption(cases[0].description)
+    if selection=="active":
+        st.caption("Uses only the active timetable's listed rooms and teaching days. Your workspace will not be changed.")
+    ready=bool(cases) and not (selection=="active" and any(resource_missing(r) for r in rows))
+    if not ready:
+        st.info("Load class sessions with complete room and instructor details first.")
+    # A result belongs to its scenario, configuration and, for private data, current revision.
+    signature=(selection,int(repeats),float(budget),st.session_state.rev if selection=="active" else None)
+    previous=st.session_state.get("evaluation_result")
+    if previous and previous["signature"]!=signature:
+        st.session_state.pop("evaluation_result",None)
+        previous=None
+    if st.button("Run baseline comparison",type="primary",width="stretch",disabled=not ready):
+        st.session_state.pop("evaluation_result",None)
+        previous=None
+        try:
+            with st.spinner("Running measured greedy and CSP trials..."):
+                trials=run_suite(cases,repeats=int(repeats),seconds_limit=float(budget))
+            previous={"signature":signature,"trials":trials,"summary":summarize(trials)}
+            st.session_state.evaluation_result=previous
+        except (ValueError,RecursionError) as e:
+            st.error(f"Cannot evaluate this timetable: {e}")
+    if previous:
+        trials=previous["trials"]
+        summary=pd.DataFrame(previous["summary"])
+        valid=sum(r["valid"] for r in trials)
+        complete=sum(r["complete"] for r in trials)
+        limited=sum(r["search_limited"] for r in trials)
+        st.subheader("Measured results")
+        a,b,c,d=st.columns(4)
+        a.metric("Valid trials",f"{valid}/{len(trials)}")
+        b.metric("Complete trials",f"{complete}/{len(trials)}")
+        c.metric("Worst output conflicts",max(r["conflicts"] for r in trials))
+        d.metric("Budget-limited trials",limited)
+        if valid!=len(trials):
+            st.error("At least one produced schedule failed independent validation. Inspect the trial details.")
+        elif complete!=len(trials):
+            st.warning("Some valid schedules are incomplete. Zero conflicts alone does not mean every class was scheduled.")
         else:
-            try:
-                out=[]
-                for mode in ("greedy","optimized"):
-                    _,m=solve(rows,rooms,mode=mode)
-                    out.append({"algorithm":mode,**m})
-                metrics=pd.DataFrame(out)
-                st.dataframe(metrics,hide_index=True)
-                st.bar_chart(metrics.set_index("algorithm")["preference_pct"])
-                st.caption("Both algorithms use identical default constraints and actual room lists. Preference score rewards original day (6), time (4), room (2); maximum 12 points per requested session. Compare completeness alongside conflicts; unassigned classes are not conflicts.")
-                st.download_button("Download results",metrics.to_csv(index=False),"evaluation.csv","text/csv")
-            except ValueError as e:
-                st.error(f"Cannot evaluate: {e}")
+            st.success("Every measured trial scheduled all requested classes and passed constraint validation.")
+        if limited:
+            st.info("Some searches reached their budget; those results do not prove global optimality.")
+        # Make each metric legible on its own scale and present exact values in a table.
+        chart_data=summary.copy()
+        chart_data["Scenario"]=chart_data.scenario.map({**scenario_labels,"active_workspace":"Current timetable"})
+        chart_data["Algorithm"]=chart_data.algorithm.map({"greedy":"Greedy","optimized":"CSP optimizer"})
+        def comparison_chart(field,title,unit,percent=False):
+            y=alt.Y(field+":Q",title=unit,scale=alt.Scale(domain=[0,100] if percent else alt.Undefined,zero=True))
+            chart=alt.Chart(chart_data).mark_bar(cornerRadiusTopLeft=3,cornerRadiusTopRight=3).encode(
+                x=alt.X("Scenario:N",title=None,axis=alt.Axis(labelAngle=-20,labelLimit=160)),
+                xOffset=alt.XOffset("Algorithm:N",sort=["Greedy","CSP optimizer"]),
+                y=y,
+                color=alt.Color("Algorithm:N",scale=alt.Scale(domain=["Greedy","CSP optimizer"],range=["#94a3b8","#6356dc"]),legend=alt.Legend(title=None,orient="top")),
+                tooltip=[alt.Tooltip("Scenario:N"),alt.Tooltip("Algorithm:N"),alt.Tooltip(field+":Q",title=unit,format=".4f" if unit=="Seconds" else ".2f")],
+            ).properties(title=title,height=220)
+            st.altair_chart(chart,width="stretch")
+        a,b=st.columns(2)
+        with a:
+            comparison_chart("median_preference_pct","Preference satisfaction","Percent",True)
+            comparison_chart("max_conflicts","Maximum output conflicts","Overlapping pairs")
+        with b:
+            comparison_chart("median_completion_pct","Scheduling completion","Percent",True)
+            comparison_chart("median_seconds","Median solve time","Seconds")
+        st.subheader("Scenario comparison")
+        visible=chart_data[["Scenario","Algorithm","requested","initial_conflicts","median_scheduled","max_unassigned","max_conflicts","median_preference_pct","median_seconds","valid_runs","complete_runs","limited_runs","proven_runs"]].rename(columns={
+            "requested":"Required","initial_conflicts":"Input conflicts","median_scheduled":"Median scheduled",
+            "max_unassigned":"Worst unassigned","max_conflicts":"Worst conflicts","median_preference_pct":"Preference %",
+            "median_seconds":"Median seconds","valid_runs":"Valid trials","complete_runs":"Complete trials",
+            "limited_runs":"Limited trials","proven_runs":"Optimality proven",
+        })
+        st.dataframe(visible,hide_index=True,width="stretch")
+        st.caption("Utility awards original day (6), start time (4) and room (2); unassigned sessions earn no utility. The original number of sessions is the denominator. Greedy and CSP use the same policy; greedy may be faster. Results vary by hardware and search budget.")
+        with st.expander("All measured trials"):
+            st.dataframe(pd.DataFrame(trials),hide_index=True,width="stretch")
+            st.caption("The search-state counters for chronological greedy and CSP have different meanings. Compare candidate checks and runtime as well.")
+        a,b=st.columns(2)
+        a.download_button("Download summary (CSV)",summary.to_csv(index=False),"benchmark_summary.csv","text/csv",key="eval_summary_csv")
+        b.download_button("Download all trials (CSV)",pd.DataFrame(trials).to_csv(index=False),"benchmark_trials.csv","text/csv",key="eval_trials_csv")
