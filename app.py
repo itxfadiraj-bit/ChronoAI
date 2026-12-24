@@ -4,7 +4,7 @@ from html import escape
 from pathlib import Path
 import pandas as pd
 import streamlit as st
-from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics
+from src.engine import COLUMNS,DAYS,Lesson,minutes,conflicts,solve,ics,SchedulePolicy,resource_missing,UNKNOWN_RESOURCES
 from src.importer import extract,select,local_ai
 from src.import_workflow import document_token,semesters_for,sections_for,filter_document,unique_import
 
@@ -420,50 +420,131 @@ elif page=="AI document import":
 
 elif page in ("Schedule optimizer","Repair schedule"):
     is_repair=page=="Repair schedule"
-    page_header(page,"Preserve preferred class times while resolving hard resource constraints." if not is_repair else "Block unavailable resources and search for the least disruptive alternative.")
-    if not rows: st.info("Add or import sessions first.")
+    page_header(page,"Configure real teaching resources and search for a conflict-free, preference-aware timetable." if not is_repair else "Block an unavailable room or instructor and search for a low-disruption alternative.")
+    if not rows:
+        st.info("Add or import sessions first.")
     else:
-        st.caption("Every row represents one required class session and its original/preferred time. Add repeated sessions as separate rows. Rooms and faculty must be known.")
-        room_text=st.text_input("Available rooms (comma-separated)",", ".join(sorted({r.room for r in rows if r.room}|{"R101","R102","R103"})))
-        rooms=list(dict.fromkeys(x.strip() for x in room_text.split(",") if x.strip()))
-        days=st.multiselect("Teaching days",DAYS,default=DAYS[:6])
-        blocked=[]
-        if is_repair:
-            kind=st.radio("Unavailable resource",["room","faculty"],horizontal=True)
-            names=rooms if kind=="room" else sorted({r.faculty for r in rows if r.faculty})
-            target=st.selectbox("Resource",names) if names else ""
-            off=st.selectbox("Unavailable on",DAYS)
-            if target: blocked=[(kind,target,off)]
-        if st.button("Find conflict-free schedule",type="primary",disabled=not rooms or not days or (is_repair and not blocked)):
-            if any(not r.faculty or not r.room for r in rows): st.error("Complete every faculty and room field in My timetable before optimization.")
-            else:
-                with st.spinner("Searching feasible timetable assignments…"):
-                    output,metrics=solve(rows,rooms,days,blocked)
-                    st.session_state.candidate=(output,metrics,st.session_state.rev,page)
+        prefix="repair" if is_repair else "optimizer"
+        known_rooms=sorted({r.room for r in rows if r.room.strip().casefold() not in UNKNOWN_RESOURCES},key=str.casefold)
+        known_faculty=sorted({r.faculty for r in rows if r.faculty.strip().casefold() not in UNKNOWN_RESOURCES},key=str.casefold)
+        missing=[r for r in rows if resource_missing(r)]
+        if missing:
+            st.warning(f"{len(missing)} class session(s) have unknown instructor or room details. Complete them in My timetable before university-wide optimization.")
+        st.subheader("Scheduling constraints")
+        with st.container(border=True):
+            room_text=st.text_input("Available rooms (comma-separated)",", ".join(known_rooms),key=prefix+"_rooms_"+str(st.session_state.rev),help="List only rooms that the institution has confirmed are available.")
+            rooms=list(dict.fromkeys(x.strip() for x in room_text.split(",") if x.strip() and x.strip().casefold() not in UNKNOWN_RESOURCES))
+            days=st.multiselect("Teaching days",DAYS,default=DAYS[:6],key=prefix+"_days")
+            a,b,c=st.columns(3)
+            earliest=a.time_input("Teaching starts",value=time(8,0),step=300,key=prefix+"_start")
+            latest=b.time_input("Teaching ends",value=time(19,0),step=300,key=prefix+"_end")
+            step=c.selectbox("Time-slot interval (minutes)",[15,30,60],index=1,key=prefix+"_step")
+            allow_move=st.checkbox("Allow room changes",value=True,key=prefix+"_room_move")
+            st.caption("Every required session retains its original duration. Original start times are also considered when they fit the teaching window.")
+            blocked=[]
+            if is_repair:
+                st.subheader("Resource unavailable")
+                kind=st.radio("Unavailable resource",["room","faculty"],horizontal=True,key=prefix+"_kind")
+                names=rooms if kind=="room" else known_faculty
+                left,right=st.columns(2)
+                target=left.selectbox("Resource",names,key=prefix+"_target_"+kind) if names else ""
+                off=right.selectbox("Unavailable on",DAYS,key=prefix+"_off")
+                if target:
+                    blocked=[(kind,target,off)]
+        with st.expander("Preference priorities and search budget",expanded=True):
+            a,b,c=st.columns(3)
+            day_weight=a.slider("Keep original day",0,10,6,key=prefix+"_day_weight")
+            time_weight=b.slider("Keep original start time",0,10,4,key=prefix+"_time_weight")
+            room_weight=c.slider("Keep original room",0,10,2,key=prefix+"_room_weight")
+            budget=st.selectbox("Search budget (seconds)",[3,5,10],key=prefix+"_budget")
+            st.caption("Higher weights give a preference more importance. The number of scheduled classes always takes priority over preference points.")
+        policy=None
+        try:
+            policy=SchedulePolicy(earliest=earliest.strftime("%H:%M"),latest=latest.strftime("%H:%M"),slot_minutes=step,day_weight=day_weight,time_weight=time_weight,room_weight=room_weight,allow_room_changes=allow_move)
+        except ValueError as e:
+            st.error(str(e))
+        settings=(st.session_state.rev,page,tuple(rooms),tuple(days),tuple(blocked),policy,budget)
         candidate=st.session_state.candidate
-        if candidate and candidate[2]==st.session_state.rev and candidate[3]==page:
-            output,m,_,_=candidate
+        if candidate and (not isinstance(candidate,dict) or candidate.get("settings")!=settings):
+            st.session_state.candidate=None
+            candidate=None
+        ready=bool(rooms and days and policy and not missing and (not is_repair or blocked))
+        if st.button("Find conflict-free schedule",type="primary",disabled=not ready,width="stretch"):
+            st.session_state.candidate=None
+            candidate=None
+            try:
+                with st.spinner("Searching with CSP, MRV, forward checking and utility optimization…"):
+                    output,metrics=solve(rows,rooms,days,blocked,policy=policy,seconds_limit=budget)
+                candidate={"output":output,"metrics":metrics,"settings":settings}
+                st.session_state.candidate=candidate
+            except ValueError as e:
+                st.error(f"Cannot optimize: {e}")
+        if candidate:
+            output,m=candidate["output"],candidate["metrics"]
+            st.divider()
+            st.subheader("Optimization result")
             a,b,c,d=st.columns(4)
-            a.metric("Scheduled",f"{m['scheduled']}/{m['requested']}"); b.metric("Conflicts",m["conflicts"]); c.metric("Preferences retained",f"{m['preference_pct']}%"); d.metric("Solve time",f"{m['seconds']:.3f}s")
-            if m["unscheduled"]: st.error("Unscheduled: "+", ".join(m["unscheduled"]))
-            if m["search_limited"]: st.warning("Search budget reached. Best feasible result shown; global optimality is not guaranteed.")
+            a.metric("Scheduled",f"{m['scheduled']}/{m['requested']}")
+            b.metric("Conflicts",m["conflicts"],delta=m["conflicts"]-len(conflicts(rows)),delta_color="inverse")
+            c.metric("Preferences retained",f"{m['preference_pct']}%")
+            d.metric("Solve time",f"{m['seconds']:.3f}s")
+            if m["complete"] and m["conflicts"]==0:
+                st.success("All required sessions scheduled without resource conflicts.")
+            else:
+                st.error("Incomplete schedule: the current timetable cannot be replaced.")
+            if m["unscheduled"]:
+                st.warning("Unscheduled: "+", ".join(m["unscheduled"]))
+            if m["search_limited"]:
+                st.warning("Search budget reached. Best feasible result shown; global optimality is not guaranteed.")
+            elif m["optimality_proven"]:
+                st.caption("Search completed; the best objective within the configured finite domain is proven.")
+            st.write("Preference breakdown")
+            a,b,c=st.columns(3)
+            for col,label,key in [(a,"Original day","day_retained_pct"),(b,"Original start time","time_retained_pct"),(c,"Original room","room_retained_pct")]:
+                col.caption(f"{label} · {m[key]}%")
+                col.progress(m[key]/100)
+            st.caption(f"Utility: {m['objective_score']}/{m['max_possible_score']} points · {m['nodes']} search states · {m['constraint_checks']} candidate checks")
             st.dataframe(frame(output),hide_index=True,width="stretch")
-            grid(output,days)
-            if st.button("Apply this schedule",disabled=m["scheduled"]!=m["requested"]):
-                st.session_state.rows=output; st.session_state.rev+=1; st.session_state.candidate=None; st.rerun()
+            if output:
+                with st.expander("Weekly calendar preview",expanded=True):
+                    grid(output,days)
+            if m["complete"]:
+                changes=[]
+                for before,after in zip(rows,output):
+                    old=(before.day,minutes(before.start),before.room.casefold())
+                    new=(after.day,minutes(after.start),after.room.casefold())
+                    if old!=new:
+                        changes.append({"Course":before.course,"Section":before.section,"Original":f"{before.day} {before.start}–{before.end} · {before.room}","Proposed":f"{after.day} {after.start}–{after.end} · {after.room}"})
+                with st.expander(f"Changed sessions ({len(changes)})"):
+                    if changes:
+                        st.dataframe(pd.DataFrame(changes),hide_index=True,width="stretch")
+                    else:
+                        st.info("All original assignments were preserved.")
+            st.download_button("Export proposed schedule (CSV)",frame(output).to_csv(index=False),"proposed_schedule.csv","text/csv",disabled=not output)
+            if st.button("Apply this schedule",type="primary",disabled=not m["complete"] or m["conflicts"]!=0,width="stretch"):
+                st.session_state.rows=output
+                st.session_state.rev+=1
+                st.session_state.candidate=None
+                st.rerun()
 
 else:
     page_header("Algorithm evaluation","Compare first-fit greedy scheduling with heuristic CSP search and utility optimization.")
-    if not rows: st.info("Load or create a timetable first.")
+    if not rows:
+        st.info("Load or create a timetable first.")
     elif st.button("Run baseline comparison",type="primary"):
-        rooms=sorted({r.room for r in rows if r.room}|{"R101","R102","R103"})
-        if any(not r.faculty or not r.room for r in rows): st.error("Complete resource fields first.")
+        rooms=sorted({r.room for r in rows if r.room.strip().casefold() not in UNKNOWN_RESOURCES})
+        if any(resource_missing(r) for r in rows):
+            st.error("Complete resource fields first, including TBA instructors and rooms.")
         else:
-            out=[]
-            for mode in ("greedy","optimized"):
-                _,m=solve(rows,rooms,mode=mode); out.append({"algorithm":mode,**m})
-            metrics=pd.DataFrame(out)
-            st.dataframe(metrics,hide_index=True)
-            st.bar_chart(metrics.set_index("algorithm")["preference_pct"])
-            st.caption("Preference score rewards original day (6), time (4), room (2); maximum 12 points per requested session. Compare completeness alongside conflicts; unassigned classes are not conflicts.")
-            st.download_button("Download results",metrics.to_csv(index=False),"evaluation.csv","text/csv")
+            try:
+                out=[]
+                for mode in ("greedy","optimized"):
+                    _,m=solve(rows,rooms,mode=mode)
+                    out.append({"algorithm":mode,**m})
+                metrics=pd.DataFrame(out)
+                st.dataframe(metrics,hide_index=True)
+                st.bar_chart(metrics.set_index("algorithm")["preference_pct"])
+                st.caption("Both algorithms use identical default constraints and actual room lists. Preference score rewards original day (6), time (4), room (2); maximum 12 points per requested session. Compare completeness alongside conflicts; unassigned classes are not conflicts.")
+                st.download_button("Download results",metrics.to_csv(index=False),"evaluation.csv","text/csv")
+            except ValueError as e:
+                st.error(f"Cannot evaluate: {e}")
